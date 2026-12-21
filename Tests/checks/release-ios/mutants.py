@@ -5,7 +5,7 @@ import os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))   # the repository
 OUT = os.path.join(ROOT, ".build", "checks", "release-ios", "mutants")
-S, N, T = "Scripts/release-ios.sh", ".github/workflows/nightly.yml", ".github/workflows/testflight.yml"
+S, N, T = "Scripts/release-ios.sh", ".github/workflows/nightly.yml.disabled", ".github/workflows/testflight.yml.disabled"
 MUTANTS = [
     # The time limit.
     (S, "the limit never reached", 'if [ $((SECONDS - started)) -ge "$limit" ]; then', "if false; then"),

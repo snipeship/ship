@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SystemConfiguration
 import Network
 import ScreenCaptureKit
 import StreamProtocol
@@ -445,7 +446,7 @@ package final class StreamCoordinator {
     private var deselectWhenSettled = false
     /// The Mac's cursor shape, streamed to the clients that draw the pointer themselves.
     let cursorShapes = CursorShapeWatcher()
-    private let macName = Host.current().localizedName ?? "Mac"
+    private let macName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac"
     /// In every window list (`WindowList.launchID`): a device moving its session from AWDL to the
     /// network checks that the new connection reaches this same running host, since the Bonjour
     /// name it found it by can belong to another Mac too. Per launch, so nothing is stored.

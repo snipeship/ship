@@ -139,13 +139,17 @@ enum StatusText {
         var name: String?
         if case .advertising(let n) = s.network { name = n }
 
+        let canPair = s.remote.map { remote in
+            guard case .listening = remote.listener else { return false }
+            return remote.remoteAccess && remote.identityProblem == nil && !remote.addresses.isEmpty
+        } ?? false
         return StatusPresentation(glyph: glyph, header: header, subtitle: subtitle,
                                   source: sourceRow(s), devices: s.devices.map(deviceRow), attention: attention,
                                   virtualDisplayNote: virtualDisplayNote(s),
                                   virtualDesktopNote: virtualDesktopNote(s, on: virtualDesktopOn),
                                   tooltip: "Sill — \(header)", accessibilityLabel: "Sill, \(header)",
                                   advertisedName: name, remoteAccessNote: remoteAccessNote(s.remote),
-                                  canPair: s.remote.map { $0.identityProblem == nil } ?? false, away: s.away)
+                                  canPair: canPair, away: s.away)
     }
 
     /// "iPad Wants to Pair", for 5 minutes after a device's ask (the host ends it sooner: when the
@@ -207,19 +211,7 @@ enum StatusText {
             return ("Not Visible on the Network",
                     "Sill couldn’t use its key in your keychain. Quit Sill and open it again, and choose Always Allow if the keychain asks.")
         }
-        switch s.network {
-        case .starting:
-            return ("Starting…", nil)
-        case .failed(let error):
-            return ("Not Visible on the Network", "\(error). Quit and reopen Sill to try again.")
-        case .waiting:
-            return ("Waiting for the Network",
-                    "Sill appears on your iPhone and iPad once this Mac is on Wi-Fi or Ethernet and Local Network access is allowed.")
-        case .notAdvertised(let port):
-            return ("Test Pattern Mode", "Not advertised; test clients connect to port \(port).")
-        case .registering, .advertising:
-            break
-        }
+        if s.remote == nil { return ("Starting…", nil) }
         if !permissions.screenRecording {
             return ("Screen Recording Is Off", "Devices can connect but can’t see any windows.")
         }
@@ -234,10 +226,16 @@ enum StatusText {
             let pick = recordingSubtitle(s) == nil ? "Pick a window on the device to start streaming." : nil
             return ("\(connected) Connected", s.offConsoleView ? offConsoleViewSubtitle : s.captureNote ?? pick)
         }
-        if case .advertising(let name) = s.network {
-            return ("Waiting for a Device", "Open Sill on your iPhone or iPad. This Mac appears as “\(name)”.")
+        guard let remote = s.remote, remote.remoteAccess else {
+            return ("Remote Access Is Off", "Turn on Remote Access in Settings to connect over Tailscale.")
         }
-        return ("Waiting for a Device", "Registering on the local network…")
+        guard let address = remote.addresses.first else {
+            return ("Waiting for Tailscale", "Connect this Mac to Tailscale before pairing.")
+        }
+        guard case .listening(let port) = remote.listener else {
+            return ("Waiting for Remote Access", "Check Remote Access in Settings.")
+        }
+        return ("Waiting for a Device", "Tailscale · \(address.host):\(port)")
     }
 
     /// Under the header while the off-console view applies (HostStatusSnapshot.offConsoleView).

@@ -72,7 +72,7 @@ final class RemoteConnector {
 
     init(candidates: [RemoteDialPolicy.Candidate], mode: Mode, identity: RemoteIdentity, queue: DispatchQueue,
          successors: [String: [Data]] = [:]) {
-        self.candidates = candidates
+        self.candidates = candidates.filter { Tailscale.isDevice($0.host) && (1...65535).contains($0.port) }
         self.successors = successors
         self.mode = mode
         self.identity = identity
@@ -115,9 +115,11 @@ final class RemoteConnector {
         }
         let candidate = candidates[next]
         next += 1
-        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: candidate.port)), candidate.port > 0 else {
-            results.append((.noAnswer, candidate))
-            startNext()
+        guard let tunnel = Tailscale.localTunnel(), let source = IPv4Address(tunnel.address),
+              let destination = IPv4Address(candidate.host),
+              let port = NWEndpoint.Port(rawValue: UInt16(candidate.port)) else {
+            results.append((.vpnOff, candidate))
+            finish()
             return
         }
         let alpn = sequential ? RemoteTLS.pairingALPN : RemoteTLS.sessionALPN
@@ -126,8 +128,12 @@ final class RemoteConnector {
         // The one TLS builder every connection to a Mac goes through (DeviceTLS).
         let others: [Data] = { if case .session = mode { return successors[candidate.key] ?? [] }; return [] }()
         let tls = DeviceTLS.options(identity: identity, alpn: alpn, pin: pin, queue: queue, alsoAccept: others)
-        let connection = NWConnection(host: NWEndpoint.Host(candidate.host), port: port,
-                                      using: RemoteTLS.parameters(tls: tls, dialing: true))
+        // Bind to the current tunnel for every attempt, including reconnects.
+        // A literal destination prevents name resolution and search-domain fallbacks.
+        let params = RemoteTLS.parameters(tls: tls, dialing: true)
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(source), port: .any)
+        params.preferNoProxies = true
+        let connection = NWConnection(host: .ipv4(destination), port: port, using: params)
         let attempt = Attempt(candidate, connection)
         attempts.append(attempt)
         connection.stateUpdateHandler = { [weak self, weak attempt] state in

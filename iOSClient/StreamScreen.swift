@@ -349,7 +349,9 @@ struct StreamScreen: View {
     @State private var tourSkipPressed = false
     #endif
 
-    #if DEBUG
+    #if !DEBUG
+    init(client: StreamClient) { self.client = client }
+    #else
     /// DEBUG only, for the layout harness: start on a given state so a posture can be photographed
     /// with the drawer already open. `StreamScreen(client:)` still means exactly what it did.
     init(client: StreamClient, drawerOpen: Bool = false, keyboardShown: Bool = false,
@@ -397,7 +399,7 @@ struct StreamScreen: View {
     }
     #endif
 
-    var body: some View {
+    private var streamLayout: some View {
         // Which layout, and at which size — see `DuoLayout` for the thresholds and the Duo posture
         // behind each one.
         GeometryReader { geo in
@@ -586,6 +588,10 @@ struct StreamScreen: View {
             }
             #endif
         }
+    }
+
+    private var interactiveLayout: some View {
+        streamLayout
         .background(Color.black)
         .overlayPreferenceValue(WindowMenuAnchorKey.self) { anchor in
             if let anchor, let id = windowMenu, let window = client.windows.first(where: { $0.id == id }) {
@@ -669,6 +675,10 @@ struct StreamScreen: View {
         .onChange(of: FullScreenPolicy.mustShow(fullScreenSituation)) { _, reason in
             if let reason, chrome != .shown { showChrome(by: reason.rawValue, person: false) }
         }
+    }
+
+    var body: some View {
+        interactiveLayout
         // The stream rate follows the panel (`StreamClient.wantedFPS`): re-send when Low Power Mode
         // toggles or the screen's mode changes. Both notifications can arrive off the main thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in

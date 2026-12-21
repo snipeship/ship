@@ -494,8 +494,7 @@ struct ContentView: View {
 ///   rows), `methods` (a row ending in each word: Wired, Wi-Fi, none, Direct, and long names) or
 ///   `denied` (Local Network access denied: the status says what to do, no hint); `update` (a Mac
 ///   refused this version: "Update Sill on your iPad to keep using Mac mini. It needs version 1.2
-///   or later." as the status line above a Wi‑Fi row, and "Update Sill in the App Store" under it
-///   when `-SillAppStoreURL https://apps.apple.com/app/id000000000` gives the link an address) or
+///   or later." as the status line above a Wi-Fi row) or
 ///   `notice` (a goodbye reason this build does not know: the Mac's two-line message, no link);
 ///   or remote access's: `remote` (Remote rows), `addmac`, `addcode`, `addcodeerror`, `pairing`,
 ///   `remotedial`, `remotefail` (with `-SillRemoteFailure vpnoff|timeout|timeoutip|refused|dns|
@@ -517,13 +516,6 @@ struct ContentView: View {
 ///   Ignored with `-SillLive 1`. The
 ///   mock never browses; Search Nearby and a row's tap only change what it shows (see
 ///   `MockCatalog.ConnectCase`).
-/// * `-SillBrowserFail N` — in the normal app and under `-SillLive 1`: each of the first N network
-///   browsers is reported failed with kDNSServiceErr_DefunctConnection (-65569) half a second after it
-///   starts, as iOS reports a suspended app's, so the browser is made again after 1, 2, 4… s
-///   (DiscoveryPolicy.rebuildBrowser): the simulator's browsers use the Mac's own mDNSResponder, which
-///   never makes an app's connection defunct. The console says what happened ("browser: …"; the return
-///   from the background makes the network browser again too, and the nearby one if it runs, "browser:
-///   rebuilt … (back from the background)"), and the automatic reconnect its dials ("reconnect: …").
 /// * `-SillLayerFail <s>[,<s>…]` — in the normal app and under `-SillLive 1`: at each of these seconds
 ///   after the launch's first picture, a frame that cannot decode goes onto the display layer, so the
 ///   picture's recovery runs for real (issue #101): the layer's own notification, the flush, the one
@@ -589,7 +581,6 @@ struct ContentView: View {
 ///   lines say what came of it.
 /// * Versions, in the normal app too: `-SillHelloVersion <v>` is the version this device's hello
 ///   (kind 23) gives, for a host's device floor under test (`SILL_TEST_MIN_DEVICE_VERSION`);
-///   `-SillAppStoreURL <https url>` is the App Store link's address while SillLinks has none.
 /// * The first-run tour (TourPolicy, TourOverlay), in the mock, under `-SillLive 1` and in the
 ///   normal app. Without one of these no Debug build ever shows it by itself, so every other photo
 ///   and live test looks as it did; Release and TestFlight builds always follow its rule.
@@ -1377,10 +1368,6 @@ struct ConnectScreen: View {
 
     /// The least room between the column and the footer.
     private static let footerGap: CGFloat = 24
-    /// How far a footer link's tap area reaches above and below its words: a footnote line is about
-    /// 16 pt, so the area is about 44 pt tall at the default size. The layout never sees it (the
-    /// Settings panel's Done does the same).
-    private static let linkReach: CGFloat = 14
 
     var body: some View {
         GeometryReader { geo in
@@ -1638,22 +1625,6 @@ struct ConnectScreen: View {
             .padding(.bottom, 6)
         }
 
-        // A Mac that no longer serves this version said so (GoodbyePolicy's "update", its words the
-        // status line above): where to get the new one, while the status line still says why. Not
-        // before Sill's App Store address is known (SillLinks): the words say what to do anyway.
-        if let notice = client.notice, notice.storeLink, notice.text == client.status, let url = SillLinks.appStore {
-            Link(destination: url) {
-                Text("Update Sill in the App Store")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the App Store.")
-        }
-
         // Every row of one Mac in its group, a row taken for it by its name too (ConnectionList.tileMac).
         let sections = ConnectionList.sections(for: client.macs, macID: { ConnectionList.tileMac(macID: $0.macID, savedByName: $0.savedByName) },
                                                groups: client.macGroups)
@@ -1687,38 +1658,6 @@ struct ConnectScreen: View {
             }
         }
 
-        if client.showsNearbyHint {
-            Text("Your Mac has to be on the same Wi\u{2011}Fi network as this \(device), or have Direct Wireless Connection turned on in Sill. Away from home, add it once with a code from your Mac.")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-            // Once the nearby search runs, a line in the button's place says so, whatever the
-            // status line says (a disconnect's message stays there), at the button's height so
-            // nothing moves.
-            if client.searchingNearby {
-                Text("Also looking nearby")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Palette.muted)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .padding(.horizontal, 10)
-            } else {
-                Button(action: {
-                    client.searchNearby()
-                    // The button leaves from under VoiceOver's cursor: say what it started.
-                    AccessibilityNotification.Announcement("Also looking nearby").post()
-                }) {
-                    Text("Search Nearby")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Also looks for a Mac with Direct Wireless Connection turned on, without a Wi\u{2011}Fi network.")
-            }
-        }
 
         // Always the last line, from the first frame, so nothing moves when it is needed.
         Button(action: unfold) {
@@ -1910,167 +1849,19 @@ struct ConnectScreen: View {
 
     // MARK: The footer
 
-    /// For someone who found Sill here first, and for App Review: what else it needs, where to get
-    /// it, where to get help, and the privacy policy; and this app's version, for a bug report. Muted
-    /// and 13 pt like the status line, but it follows the text size, up to the Settings panel's cap
-    /// (the column keeps its fixed sizes); it wraps, never truncates. Each link opens in Safari (a
-    /// Link hands its URL to the environment's openURL), and VoiceOver reads it as a link. The
-    /// addresses are SillLinks'.
-    ///
-    /// The version (VersionLine, docs/version-label-plan.md) sits at the footer's trailing edge, on a
-    /// line the footer has wherever it fits there, so the footer is no taller for it and the column
-    /// never moves for it (ColumnOverFooter measures this view): after "Needs the free Sill app on your
-    /// Mac." (every screen from 390 pt wide at the default text size); else a line of its own under
-    /// the links on one line; else, the links on two lines, beside Support and the privacy policy, or
-    /// beside the download link, the shorter; else a line of its own under those. VoiceOver reads it
-    /// last in the footer, wherever it is.
     private func footer(_ layout: ConnectLayout) -> some View {
-        Group {
-            if let version = VersionLabel.shown {
-                ViewThatFits(in: .horizontal) {
-                    // After the sentence; the links are on one line whenever this fits.
-                    VStack(alignment: .leading, spacing: 8) {
-                        atLineEnd(needsMac, version)
-                        linksOnOneLine
-                    }
-                    // A line of its own under the links on one line.
-                    VStack(alignment: .leading, spacing: 8) {
-                        needsMac
-                        linksOnOneLine
-                        onItsOwnLine(version)
-                    }
-                    // The links on two lines: beside Support and the privacy policy, else beside the
-                    // download link, the shorter.
-                    VStack(alignment: .leading, spacing: 8) {
-                        needsMac
-                        VStack(alignment: .leading, spacing: 2 * Self.linkReach) {
-                            downloadLink
-                            atLineEnd(supportAndPrivacy, version)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        needsMac
-                        VStack(alignment: .leading, spacing: 2 * Self.linkReach) {
-                            atLineEnd(downloadLink, version)
-                            supportAndPrivacy
-                        }
-                    }
-                    // A line of its own under the two lines of links.
-                    VStack(alignment: .leading, spacing: 8) {
-                        needsMac
-                        linksOnTwoLines
-                        onItsOwnLine(version)
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    needsMac
-                    links
-                }
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Connect both devices to Tailscale. In the Mac’s Sill menu, choose Pair iPhone or iPad…, then tap Add a Mac… here.")
+                .fixedSize(horizontal: false, vertical: true)
+            if let version = VersionLabel.shown { VersionLine(label: version) }
         }
-        // One container, so VoiceOver can read the version after the links (VersionLine's sort
-        // priority) where it is drawn beside the sentence above them.
-        .accessibilityElement(children: .contain)
         .font(.footnote)
+        .foregroundStyle(Palette.muted)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.horizontal, 10)
-        // Under the column's own edge and as wide as the rows, so the two line up; on a screen
-        // narrower than 412 pt (a phone, a window in Slide Over) that is the screen's width less
-        // the margins, so the links go to a second line rather than past the edge.
+        .padding(10)
         .frame(width: layout.columnWidth, alignment: .leading)
         .padding(.leading, layout.columnX)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Room for the last link's tap area, which then stays on the screen.
-        .padding(.bottom, Self.linkReach)
-    }
-
-    /// The least room between the version and the words before it on their line.
-    private static let versionGap: CGFloat = 12
-
-    /// The version at the end of a line of the footer, at its trailing edge. The gap is the version's
-    /// own padding, so it is part of the line's width when ViewThatFits asks whether the line fits
-    /// (the Spacer beside it asks for none). Read after the links (the footer is one container).
-    private func atLineEnd(_ words: some View, _ version: VersionLabel) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            words
-            Spacer(minLength: 0)
-            VersionLine(label: version).padding(.leading, Self.versionGap).accessibilitySortPriority(-1)
-        }
-    }
-
-    /// The version on a line of its own under the links, at the trailing edge, and behind them: the
-    /// links' tap areas reach 14 pt below their words, into this line, as they reached below the
-    /// footer's last line before.
-    private func onItsOwnLine(_ version: VersionLabel) -> some View {
-        VersionLine(label: version)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilitySortPriority(-1)
-            .zIndex(-1)
-    }
-
-    private var needsMac: some View {
-        Text("Needs the free Sill app on your Mac.")
-            .foregroundStyle(Palette.muted)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// All three on one line while they fit, else the download link over the other two, the lines
-    /// far enough apart that their tap areas meet without overlapping. Upward the areas reach a
-    /// little into the line above, which is plain text.
-    private var links: some View {
-        ViewThatFits(in: .horizontal) {
-            linksOnOneLine
-            linksOnTwoLines
-        }
-    }
-
-    private var linksOnOneLine: some View {
-        HStack(spacing: 0) {
-            downloadLink
-            linkSeparator
-            supportAndPrivacy
-        }
-    }
-
-    private var linksOnTwoLines: some View {
-        VStack(alignment: .leading, spacing: 2 * Self.linkReach) {
-            downloadLink
-            supportAndPrivacy
-        }
-    }
-
-    private var downloadLink: some View {
-        footerLink("Get it at \(SillLinks.siteName)", to: SillLinks.download)
-    }
-
-    /// Support, then the privacy policy, on one line.
-    private var supportAndPrivacy: some View {
-        HStack(spacing: 0) {
-            footerLink("Support", to: SillLinks.support)
-            linkSeparator
-            footerLink("Privacy Policy", to: SillLinks.privacy)
-        }
-    }
-
-    /// The dot between two links on a line. VoiceOver skips it.
-    private var linkSeparator: some View {
-        Text(" · ")
-            .foregroundStyle(Palette.muted)
-            .accessibilityHidden(true)
-    }
-
-    private func footerLink(_ title: LocalizedStringKey, to url: URL) -> some View {
-        Link(destination: url) {
-            Text(title)
-                .foregroundStyle(Palette.accent)
-                // A link centres a label that wraps (a longer address); keep it on the footer's edge.
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, Self.linkReach)
-                .contentShape(Rectangle())
-        }
-        .padding(.vertical, -Self.linkReach)
     }
 }
 

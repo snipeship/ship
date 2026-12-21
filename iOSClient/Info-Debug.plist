@@ -12,16 +12,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Finds your Mac on the local network.</string>
-	<!-- DEBUG ONLY: Info.plist (the Release configuration's) plus `_silltest._tcp`, which the Debug
-	     build browses for with -SillServiceType _silltest._tcp: the simulator refuses a browse for
-	     a type this list does not declare (-65555 NoAuth, docs/home-pairing-plan.md, H0's P5). A
-	     key added to Info.plist goes here too; nothing else may differ. -->
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_sill._tcp</string>
-		<string>_silltest._tcp</string>
-	</array>
+	<string>Sill connects paired devices over Tailscale.</string>
 	<!-- Picture in Picture (docs/picture-in-picture-plan.md): AVKit takes a picture into iOS's floating
 	     window, and keeps the app running while it shows, only with the audio background mode (Xcode's
 	     "Audio, AirPlay, and Picture in Picture"). Nothing else uses it: Sill's sound still stops in the
@@ -39,7 +30,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>me.saffer.sill.pair</string>
+			<string>local.snipeship.sill.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>sill</string>

@@ -12,13 +12,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Finds your Mac on the local network.</string>
-	<!-- The Debug configuration builds from Info-Debug.plist: this file plus the test service type
-	     (docs/home-pairing-plan.md §7.9). A key added here goes there too. -->
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_sill._tcp</string>
-	</array>
+	<string>Sill connects paired devices over Tailscale.</string>
 	<!-- Picture in Picture (docs/picture-in-picture-plan.md): AVKit takes a picture into iOS's floating
 	     window, and keeps the app running while it shows, only with the audio background mode (Xcode's
 	     "Audio, AirPlay, and Picture in Picture"). Nothing else uses it: Sill's sound still stops in the
@@ -36,7 +30,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>me.saffer.sill.pair</string>
+			<string>local.snipeship.sill.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>sill</string>

@@ -337,10 +337,11 @@ package struct HostConfig: Equatable, Sendable {
     /// Sill.app's defaults: `standard` with the virtual display on (Noah, 2026-10-27: "have Virtual
     /// Desktop on by default. Of course, if a user changes a setting remember their choice for future
     /// sessions as you do now"). HostSettings registers these, so a key the Mac's user or a device ever
-    /// set (`virtualDisplay` in me.saffer.sill.mac) always wins, and only an install that never set it
+    /// set (`virtualDisplay` in local.snipeship.sill.mac) always wins, and only an install that never set it
     /// streams a picked window from the virtual display by default. The CLI keeps `standard`.
     package static let app: HostConfig = {
         var c = standard
+        c.remoteAccess = true
         c.virtualDisplay = true
         // Send Audio on too (Noah, 2026-10-27: "Send Audio should be on by default"): a fresh Sill.app
         // sends the Mac's sound to its devices; the CLI's `--audio` still opts in. A saved key wins.

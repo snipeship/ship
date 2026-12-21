@@ -3,7 +3,7 @@ import Observation
 import SillHostCore
 
 /// The app's settings: the host's knobs (`config`) and a few facts the UI remembers, all in
-/// UserDefaults (the bundle's domain, me.saffer.sill.mac; the bare SillMenuBar binary's is
+/// UserDefaults (the bundle's domain, local.snipeship.sill.mac; the bare SillMenuBar binary's is
 /// "SillMenuBar"). Main actor, like everything that shows or changes them.
 ///
 /// One path to the host: the menu, the Settings panes, the debug hooks and connected devices (through
@@ -21,20 +21,14 @@ import SillHostCore
 /// (`-maxFPS 60`, `-virtualDisplay 0`), because a save writes only the keys a change touched. Launch
 /// at login is not stored here: SMAppService is its source of truth (LoginItem.swift).
 ///
-/// Remote Access, its port and the internet switch are the Mac's alone: they come from here (the
-/// menu, the Remote Access pane, -SillSetAfter), never from a device. The trust list, the keys and
-/// Require pairing never live here: any process of the same user can write these defaults
-/// (KeychainIdentityStore; docs/home-pairing-plan.md §6.5). `config.requirePairing` only carries
-/// the stored value to the host (AppModel.setRequirePairing), and `save(changedFrom:)` never writes it.
+/// Only the Mac can change Remote Access and its port. Pairing is always required.
 ///
 /// Away from home (docs/remote-bundle-plan.md §5): the away quality is saved under its own keys,
 /// `awayBitrate` and `awayCaptureScale`, never over `bitrate` and `captureScale`; a device away sets
 /// it, and so does Settings › Streaming's "Away from home" section. Until the first change the keys do
 /// not exist (`defaults read … awayBitrate` says so), which is how Low · Standard reads.
 ///
-/// `updateCheck` (automatic update checks) is here too, outside HostConfig: it moves no listener and
-/// no pipeline. What the checks found is UpdateChecker's own (updateLastCheck, updateETag,
-/// updateLatestTag, updateLatestURL, in the same defaults). So is `showPairingWindowToScreenSharing`
+/// The pairing window setting is also outside HostConfig
 /// (Settings › Devices, issue #108): only the pairing window reads it, never the host, and it lives
 /// here rather than beside Require pairing because it lets no device in (PairingWindowSharing).
 @MainActor @Observable
@@ -42,13 +36,12 @@ final class HostSettings {
     enum Key {
         static let maxFPS = "maxFPS", captureScale = "captureScale", bitrate = "bitrate"
         static let awayBitrate = "awayBitrate", awayCaptureScale = "awayCaptureScale"
-        static let prioritizeSpeed = "prioritizeSpeed", virtualDisplay = "virtualDisplay", directWireless = "directWireless"
-        static let remoteAccess = "remoteAccess", remotePort = "remotePort", internetAccess = "internetAccess"
-        static let remoteAddressName = "remoteAddressName", remoteDevicesSeen = "remoteDevicesSeen"
+        static let prioritizeSpeed = "prioritizeSpeed", virtualDisplay = "virtualDisplay"
+        static let remoteAccess = "remoteAccess", remotePort = "remotePort"
+        static let remoteDevicesSeen = "remoteDevicesSeen"
         static let settingsTab = "settingsTab", permissionsOnboardingDismissed = "permissionsOnboardingDismissed"
         static let askedScreenRecording = "askedScreenRecording", askedAccessibility = "askedAccessibility"
         static let logShowsStats = "logShowsStats"
-        static let updateCheck = "updateCheck"
         static let shareClipboard = "shareClipboard"
         static let shareClipboardImages = "shareClipboardImages"
         static let sendAudio = "sendAudio"
@@ -120,29 +113,6 @@ final class HostSettings {
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Key.virtualDesktopDevices) }
     }
 
-    /// The router's dynamic DNS name for the internet switch ("home.example.net", or with ":port"
-    /// when the router forwards another outside port); "" for none. Not in HostConfig: it changes
-    /// no listener, only the addresses devices learn (`RemoteAccess.setAddressName`).
-    var remoteAddressName: String {
-        didSet {
-            guard remoteAddressName != oldValue else { return }
-            defaults.set(remoteAddressName, forKey: Key.remoteAddressName)
-            onAddressNameChange?()
-        }
-    }
-    @ObservationIgnored var onAddressNameChange: (@MainActor () -> Void)?
-    /// "Check for updates automatically" (Settings › General): once a day, GitHub's releases feed
-    /// (UpdateChecker). On by default; `-updateCheck 0` turns it off for one run without saving.
-    var updateCheck: Bool {
-        didSet {
-            guard updateCheck != oldValue else { return }
-            defaults.set(updateCheck, forKey: Key.updateCheck)
-            print("Update check: automatic checks \(updateCheck ? "on" : "off").")
-            onUpdateCheckChange?()
-        }
-    }
-    @ObservationIgnored var onUpdateCheckChange: (@MainActor () -> Void)?
-
     /// "Show the pairing window to screen sharing" (Settings › Devices; issue #108): Screen Sharing,
     /// Apple Remote Desktop and VNC apps show the pairing window, its QR code and its code, so a Mac
     /// used through them can pair (PairingWindowSharing). Off by default; a window already open
@@ -185,7 +155,7 @@ final class HostSettings {
         // the keys read here are only what was saved (and launch arguments).
         if let v = HostConfig.sendAudioToSave(saved: defaults.object(forKey: Key.sendAudio) as? Bool,
                                               settled: defaults.bool(forKey: Key.sendAudioSettled),
-                                              lastReleaseSeen: defaults.string(forKey: UpdatePolicy.Stored.tagKey)) {
+                                              lastReleaseSeen: defaults.string(forKey: "updateLatestTag")) {
             defaults.set(v, forKey: Key.sendAudio)
             print("Send Audio: off, as before the update; turn it on in the menu to hear the Mac on your devices.")
         }
@@ -201,13 +171,9 @@ final class HostSettings {
             // window from the virtual display; one whose user or device turned it off keeps it off.
             Key.virtualDisplay: base.virtualDisplay,
             // Off, like the CLI: an existing install has no key, so it stops asking for AWDL.
-            Key.directWireless: base.directWireless,
             // Off, and the internet switch too: only the Mac's own user widens exposure.
             Key.remoteAccess: base.remoteAccess,
             Key.remotePort: base.remotePort,
-            Key.internetAccess: base.internetAccess,
-            Key.remoteAddressName: "",
-            Key.updateCheck: true,
             // On, like the CLI: each device has its own switch.
             Key.shareClipboard: base.shareClipboard,
             // On, like the CLI: the Mac owner's veto on images; each device's Include Images is off until
@@ -273,10 +239,10 @@ final class HostSettings {
                             awayCaptureScale: CGFloat(defaults.double(forKey: Key.awayCaptureScale)),
                             prioritizeSpeed: defaults.bool(forKey: Key.prioritizeSpeed),
                             virtualDisplay: defaults.bool(forKey: Key.virtualDisplay),
-                            directWireless: defaults.bool(forKey: Key.directWireless),
+                            directWireless: false,
                             remoteAccess: defaults.bool(forKey: Key.remoteAccess),
                             remotePort: defaults.integer(forKey: Key.remotePort),
-                            internetAccess: defaults.bool(forKey: Key.internetAccess),
+                            internetAccess: false,
                             // Never a default or a launch argument: it lives with the trust list
                             // (the identity store), from which AppModel reads it at launch, before
                             // the host starts, and to which the Devices pane saves it.
@@ -308,8 +274,6 @@ final class HostSettings {
                             darkenSilencesSpeakers: defaults.bool(forKey: Key.darkenSilencesSpeakers),
                             lockWait: HostConfig.LockWait(rawValue: defaults.integer(forKey: Key.lockWait)) ?? base.lockWait).validated()
         darkenOnlyAway = defaults.bool(forKey: Key.darkenOnlyAway)
-        remoteAddressName = defaults.string(forKey: Key.remoteAddressName) ?? ""
-        updateCheck = defaults.bool(forKey: Key.updateCheck)
         showPairingWindowToScreenSharing = defaults.bool(forKey: Key.showPairingWindowToScreenSharing)
         settingsTab = defaults.string(forKey: Key.settingsTab).flatMap(SettingsTab.init(rawValue:)) ?? .general
         permissionsOnboardingDismissed = defaults.bool(forKey: Key.permissionsOnboardingDismissed)
@@ -331,10 +295,8 @@ final class HostSettings {
         if config.awayCaptureScale != old.awayCaptureScale { defaults.set(Double(config.awayCaptureScale), forKey: Key.awayCaptureScale) }
         if config.prioritizeSpeed != old.prioritizeSpeed { defaults.set(config.prioritizeSpeed, forKey: Key.prioritizeSpeed) }
         if config.virtualDisplay != old.virtualDisplay { defaults.set(config.virtualDisplay, forKey: Key.virtualDisplay) }
-        if config.directWireless != old.directWireless { defaults.set(config.directWireless, forKey: Key.directWireless) }
         if config.remoteAccess != old.remoteAccess { defaults.set(config.remoteAccess, forKey: Key.remoteAccess) }
         if config.remotePort != old.remotePort { defaults.set(config.remotePort, forKey: Key.remotePort) }
-        if config.internetAccess != old.internetAccess { defaults.set(config.internetAccess, forKey: Key.internetAccess) }
         if config.shareClipboard != old.shareClipboard { defaults.set(config.shareClipboard, forKey: Key.shareClipboard) }
         if config.shareClipboardImages != old.shareClipboardImages { defaults.set(config.shareClipboardImages, forKey: Key.shareClipboardImages) }
         if config.sendAudio != old.sendAudio { defaults.set(config.sendAudio, forKey: Key.sendAudio) }

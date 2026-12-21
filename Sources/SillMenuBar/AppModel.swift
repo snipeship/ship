@@ -12,12 +12,6 @@ final class AppModel {
     let settings: HostSettings
     let permissions: PermissionsModel
     let loginItem = LoginItemModel()
-    /// The update check (GitHub's releases feed): the menu's "Sill 0.4 Is Available…" and Settings ›
-    /// General's section. Started once the host has started, or could not.
-    let updates: UpdateChecker
-    /// Update Now: the one-click update of the release the check offers (docs/one-click-update-plan.md).
-    /// Not available without an update key compiled in (UpdateManifest.releaseKeys).
-    let updater: AppUpdater
     /// `--synthetic`: the Desktop streams a test pattern and the host stays off Bonjour, exactly
     /// as with the CLI's flag. No onboarding in this mode.
     let synthetic = CommandLine.arguments.contains("--synthetic")
@@ -30,15 +24,6 @@ final class AppModel {
     /// The Settings tab on screen, nil while Settings is closed: the panes that poll run only
     /// while theirs is visible.
     var visibleSettingsTab: SettingsTab?
-    /// The last Require pairing change the identity store did not keep, for the Devices pane.
-    private(set) var requirePairingProblem: RequirePairingProblem?
-
-    /// A Require pairing change that was not saved: what was asked, and why not.
-    struct RequirePairingProblem: Equatable {
-        var wanted: Bool
-        var reason: String
-    }
-
     /// What this process is, read once at launch: its signing identifier as the kernel holds it, how
     /// it is signed, its bundle's identifier and folder (AppIdentity).
     nonisolated static let launchIdentity = AppIdentity.Facts.current()
@@ -79,48 +64,9 @@ final class AppModel {
         let settings = HostSettings()
         self.settings = settings
         permissions = PermissionsModel(settings: settings)
-        let updates = UpdateChecker(configuration: DebugHooks.updateConfiguration(testPattern: CommandLine.arguments.contains("--synthetic")),
-                                    automatic: settings.updateCheck)
-        self.updates = updates
-        // The switch reaches the checker from launch on: Settings… is in the menu before the host
-        // is up (up to a second or more), and -SillSetAfter counts from launch. Before `start()`
-        // the checker only records it.
-        settings.onUpdateCheckChange = { [settings, updates] in updates.setAutomatic(settings.updateCheck) }
-        let updater = AppUpdater(bundled: Self.bundled, accessGroup: Self.entitledKeychainAccessGroup())
-        self.updater = updater
-        updater.offer = { [updates] in updates.offer }
-        // Automatically update Sill (docs/one-click-update-plan.md §15): the daily check's switch, a check's
-        // answer, the pairing window, and the host's hold on new sessions (none connected and none can be,
-        // or nothing installs by itself).
-        updater.checkOn = { [settings] in settings.updateCheck }
-        updates.onAnswered = { [weak updater] in updater?.checkAnswered() }
-        updater.latestRelease = { [updates] in updates.latest }
-
-        // A test feed or a test version (the check's -SillUpdateFeed, -SillUpdateVersion) is in use: Update
-        // Now is then unavailable rather than acting on what a test said.
-        let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        updater.checkerUsesTestValues = { [updates] in
-            updates.configuration.testFeed || updates.configuration.running != bundleVersion
-        }
         presentation = StatusText.present(snapshot: HostStatusSnapshot(),
                                           permissions: PermissionState(screenRecording: true, accessibility: true),
                                           startupError: nil, hasCoordinator: false)
-        // The devices an update would disconnect, each by its connection (two iPads of one name are two
-        // devices), named as the menu's card names it. The key is the connection's endpoint (a new
-        // connection has a new source port) with its object's identity, which alone can be reused once a
-        // connection is gone: a device that connects later is never taken for one the person agreed to.
-        // After an update the person started in Settings › General, the new Sill opens that window again.
-        updater.showUpdated = { [weak self] in self?.showSettings?(.general) }
-        updater.devices = { [weak self] in
-            (self?.coordinator?.status.snapshot.devices ?? []).map {
-                UpdateInstallPolicy.Device(key: "\($0.endpoint) \(String(describing: $0.id))", name: $0.name ?? "a device")
-            }
-        }
-        updater.pairing = { [weak self] in
-            if case .open? = self?.coordinator?.status.snapshot.remote?.pairing { return true }
-            return false
-        }
-        updater.hold = { [weak self] on in self?.coordinator?.holdNewSessions(on) ?? 0 }
     }
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
@@ -138,12 +84,8 @@ final class AppModel {
         SessionLock.shared.watchNotifications()
         Task { @MainActor in
             do {
-                // The identity before the coordinator: its TXT record (the tag, and `p` for Require
-                // pairing) goes into the first Bonjour registration, and the home door speaks TLS
-                // with it. A keychain failure leaves the home door closed and remote access
-                // unavailable, not the app (docs/home-pairing-plan.md §6.1).
+                // Device trust stays in the local keychain. Pairing is mandatory.
                 let remote = makeRemoteAccess()
-                settings.config.requirePairing = launchRequirePairing(remote)
                 // The window lists carry this Sill's version, when it has one (the bare binary's
                 // "dev" does not parse): later devices can tell which Mac to update.
                 // Sill.app keeps the guard for #380 (DisplayMakeGuard: Application Support and its defaults); the bare
@@ -168,41 +110,17 @@ final class AppModel {
                     settings.config = away ? settings.config.applyingAway(change) : settings.config.applying(change)
                     return settings.config
                 }
-                // Not in HostConfig (it moves no listener): handed over on its own.
-                remote.setAddressName(settings.remoteAddressName)
-                settings.onAddressNameChange = { [settings, weak remote] in remote?.setAddressName(settings.remoteAddressName) }
                 await c.start(preselect: nil, promptForPermissions: false)
                 Stats.shared.startPrinting()
                 print("Sill \(Self.version) (\(Self.build)) running from \(Bundle.main.bundlePath); log file \(HostLog.shared.fileURL?.path ?? "none")")
                 // Off by default, and worth seeing in a log someone sends (issue #108).
                 if settings.showPairingWindowToScreenSharing { print(PairingWindowSharing.line(on: true)) }
                 onboardIfNeeded()
-                // This Sill's host is up: the copy an update replaced (kept until now so it could be put
-                // back) and anything else earlier updates left go. Not when the host could not start: the
-                // copy before may be the way back.
-                updater.afterHostUp()
             } catch {
                 startupError = "\(error)"
                 print("Sill couldn’t start: \(error)")
-                updater.hostDidNotStart()
             }
-            // Never before the host is up, and also when it could not start: a newer Sill may be the fix.
-            startUpdates()
         }
-    }
-
-    // MARK: Updates
-
-    /// The update check's schedule and the Mac waking (its switch is wired from `init`).
-    private func startUpdates() {
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updates.systemDidWake() }
-        }
-        updates.start()
-        // An offer the last check stored, with the switch on: the rule decides at once (it never repeats an
-        // attempt within its own spacing, so a relaunch is no loop). With Use nightly builds on, the nightly is
-        // read first, only while the daily check is on.
-        updater.checkAnswered(atLaunch: true)
     }
 
     // MARK: Pairing and remote access
@@ -271,46 +189,10 @@ final class AppModel {
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) else { return nil }
         if let groups = value as? [String], !groups.isEmpty {
-            return groups.first { $0.hasSuffix(".me.saffer.sill.mac") } ?? groups.first
+            return groups.first { $0.hasSuffix(".local.snipeship.sill.mac") } ?? groups.first
         }
         if let group = value as? String, !group.isEmpty { return group }
         return nil
-    }
-
-    /// Require pairing at launch, from the identity store beside the trust list: on when it was
-    /// never saved (an existing install comes up on), and never from UserDefaults, where any process
-    /// of this user could turn it off (docs/home-pairing-plan.md §6.5). The bare binary also takes
-    /// `-requirePairing YES|NO` and saves it in its own store (memory, or the test directory);
-    /// Sill.app ignores the argument with a line.
-    private func launchRequirePairing(_ remote: RemoteAccess) -> Bool {
-        let stored = remote.storedRequirePairing()
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: "requirePairing") != nil else { return stored }
-        if Self.bundled {
-            print("requirePairing ignored: Sill.app keeps Require pairing with its paired devices, never in its defaults or arguments; change it in Settings › Devices.")
-            return stored
-        }
-        let wanted = defaults.bool(forKey: "requirePairing")
-        // Off only once saved; on in any case (the safe side).
-        if remote.saveRequirePairing(wanted) != nil, !wanted { return stored }
-        return wanted
-    }
-
-    /// Settings › Devices' Require pairing (and the bare binary's -SillSetAfter): saved with the
-    /// trust list first, then applied through `settings.config`, the one path to the host (the TXT
-    /// record's `p`, and a goodbye to every unpaired device when it turns on). Turning it off takes
-    /// effect only once saved: a save that fails leaves it on, with the keychain line in the pane.
-    /// Turning it on always takes effect, for this run at least.
-    func setRequirePairing(_ on: Bool) {
-        guard on != settings.config.requirePairing else { requirePairingProblem = nil; return }
-        guard let remote else { return }
-        if let problem = remote.saveRequirePairing(on) {
-            requirePairingProblem = RequirePairingProblem(wanted: on, reason: problem)
-            guard on else { return }
-        } else {
-            requirePairingProblem = nil
-        }
-        settings.config.requirePairing = on
     }
 
     /// The host's remote access, once the coordinator is up.
@@ -319,6 +201,7 @@ final class AppModel {
     /// Pair iPhone or iPad… (the menu, the panes, -SillPairAfter): opens a pairing window, or
     /// brings the open one forward with its code (one a device opened becomes the remote door's too).
     func pairDevice() {
+        guard presentation.canPair else { showSettings?(.remoteAccess); return }
         // A window up already comes forward at once; the offer made again (with addresses, when a
         // device opened it) follows once the remote door's port and addresses are known.
         _ = bringPairingForward?()
@@ -431,8 +314,6 @@ final class AppModel {
         settings.rememberDevices(snapshot?.virtualDesktop.devices ?? [])
         holdAppNapOff(devices: snapshot?.devices.count ?? 0, remote: snapshot?.remoteDeviceCount ?? 0,
                       files: snapshot?.fileTransfers ?? 0, lockWait: (snapshot?.privacyLock.pending ?? false) || (snapshot?.privacyDark ?? false))
-        // A device restarts the automatic update's quiet wait (it installs only once none has been connected for a while).
-        updater.devicesChanged(snapshot?.devices.count ?? 0)
         scheduleExpiry()
     }
 

@@ -15,8 +15,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../common.sh"
 if [ "${1:-}" = "--mutants" ]; then run_mutants python3 "$here/mutants.py"; exit; fi
 script="$root/Scripts/release-ios.sh"
-nightly="$root/.github/workflows/nightly.yml"
-testflight="$root/.github/workflows/testflight.yml"
+nightly="$root/.github/workflows/nightly.yml.disabled"
+testflight="$root/.github/workflows/testflight.yml.disabled"
 work="$out/work"
 while [ "$#" -gt 0 ]; do
     case "$1" in

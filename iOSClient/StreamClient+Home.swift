@@ -18,6 +18,16 @@ import StreamProtocol
 /// pairing path from afar). Plain TCP remains only for a plain door, which only a DEBUG build ever
 /// dials (DiscoveryPolicy.homeDial).
 enum DeviceTLS {
+    /// The home protocol is reserved for the simulator's loopback test fixtures.
+    static func allowsTestEndpoint(_ endpoint: NWEndpoint) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        guard case .hostPort(let host, _) = endpoint else { return false }
+        return host == .ipv4(.loopback) || host == .ipv6(.loopback)
+        #else
+        return false
+        #endif
+    }
+
     /// The TLS options of one connection: `alpn` is `sill/1` for a session, `sill-pair/1` for
     /// pairing; `pin` the Mac's key, or nil for any P-256 key (a key of another kind matches
     /// nothing). RemoteConnector's dials from afar use them too. `onPinRefused` runs on `queue`
@@ -174,6 +184,7 @@ final class HomeDialer {
     }
 
     private func dial(_ endpoint: NWEndpoint, ipv6Only: Bool, wait: Double) {
+        guard DeviceTLS.allowsTestEndpoint(endpoint) else { finish(); return }
         let t = targets[index]
         let refused = WeakConnection()
         let c = NWConnection(to: endpoint, using: DeviceTLS.home(identity: identity, alpn: RemoteTLS.pairingALPN, pin: pin,
@@ -461,7 +472,6 @@ extension StreamClient {
     private func endAtHome(_ words: String) {
         reconnect = nil
         tearDown(status: words)
-        updateDiscovery()
     }
 
     /// Each network or Direct row's id and the saved Mac its TXT tag named.
@@ -661,7 +671,6 @@ extension StreamClient {
         if idleStatus, status == DiscoveryPolicy.HomeCopy.pairing(mac: ask.name, cable: ask.cableRow)
             || status == DiscoveryPolicy.HomeCopy.showing(mac: ask.name, device: Self.deviceWord) {
             status = Self.lookingOnNetwork
-            updateDiscovery()
         }
     }
 

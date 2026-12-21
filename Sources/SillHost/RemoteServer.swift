@@ -3,8 +3,7 @@ import Network
 import StreamProtocol
 
 /// The remote door (docs/remote-access-plan.md §4.7): a TLS 1.3 listener on a fixed port, for
-/// paired devices only, running while Remote Access is on or a pairing window it takes proofs for
-/// is open (one the Mac's user opened, never one a device opened by asking at home). Both sides
+/// paired devices only, running while Remote Access is on and a tunnel is available. Both sides
 /// present self-signed P-256 certificates and pin each other's key (RemoteTLS). No Bonjour.
 ///
 /// This type keeps the listener's life: the port (never another one by itself), the 30 s retry,
@@ -37,6 +36,7 @@ final class RemoteServer {
     // On `queue`.
     private var listener: NWListener?
     private var wanted = false
+    private var tunnel: Tailscale.Tunnel?
     private var port = HostConfig.defaultRemotePort
     private var retryItem: DispatchWorkItem?
     private var reportedFailure = false
@@ -53,26 +53,20 @@ final class RemoteServer {
 
     /// Runs the door on `port` (0: any free port) while `wanted`. A new port replaces the listener
     /// (accepted connections are independent of it, so sessions carry on). Thread-safe.
-    func set(wanted: Bool, port: Int) {
+    func set(wanted: Bool, port: Int, tunnel: Tailscale.Tunnel?) {
         queue.async { [self] in
-            let portChanged = port != self.port
-            self.wanted = wanted
+            let changed = port != self.port || tunnel != self.tunnel
+            self.tunnel = tunnel
             self.port = port
-            guard wanted else {
+            self.wanted = wanted && (server.loopbackOnly || tunnel != nil)
+            guard self.wanted else {
                 stopListener()
                 onListener?(.off)
                 return
             }
-            if listener != nil, !portChanged { return }
+            if listener != nil, !changed { return }
             stopListener()
             startListener()
-        }
-    }
-
-    /// A network change: if the door should run and does not (the port was in use), try now.
-    func retryNow() {
-        queue.async { [self] in
-            if wanted, listener == nil { startListener() }
         }
     }
 
@@ -87,18 +81,17 @@ final class RemoteServer {
         let params = RemoteTLS.parameters(tls: door.tlsOptions(), dialing: false)
         let l: NWListener
         do {
-            if port == 0 {
-                if server.loopbackOnly { StreamServer.bindToLoopback(params, port: nil) }   // TEST ONLY
-                l = try NWListener(using: params)
-            } else {
-                guard let p = NWEndpoint.Port(rawValue: UInt16(port)) else { failed(.posix(.EINVAL)); return }
-                if server.loopbackOnly {   // TEST ONLY: SILL_TEST_LOOPBACK (StreamServer)
-                    StreamServer.bindToLoopback(params, port: p)
-                    l = try NWListener(using: params)
-                } else {
-                    l = try NWListener(using: params, on: p)
-                }
+            guard let number = UInt16(exactly: port), let p = NWEndpoint.Port(rawValue: number) else {
+                failed(.posix(.EINVAL))
+                return
             }
+            if server.loopbackOnly {
+                StreamServer.bindToLoopback(params, port: p)
+            } else {
+                guard let tunnel, let local = IPv4Address(tunnel.address) else { onListener?(.off); return }
+                params.requiredLocalEndpoint = .hostPort(host: .ipv4(local), port: p)
+            }
+            l = try NWListener(using: params)
         } catch {
             failed(error as? NWError ?? .posix(.EINVAL))
             return
@@ -106,6 +99,13 @@ final class RemoteServer {
         listener = l
         l.newConnectionHandler = { [weak self, weak l] c in
             guard let self, let l, l === self.listener else { c.cancel(); return }
+            if !self.server.loopbackOnly {
+                guard case .hostPort(let host, _) = c.endpoint,
+                      Tailscale.isDevice(StreamServer.addressText(host).text),
+                      let route = self.server.arrivalBeforeStart(of: c, remoteDoor: true),
+                      route.origin == .vpn, route.interface == self.tunnel?.name
+                else { c.cancel(); return }
+            }
             self.door.accept(c)
         }
         l.stateUpdateHandler = { [weak self, weak l] state in

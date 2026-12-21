@@ -67,7 +67,7 @@ enum PairingProblem: Equatable {
 
     var text: String {
         switch self {
-        case .address: return "That doesn’t look like an address. Try 100.101.102.103 or mac.example.net."
+        case .address: return "Enter the Mac’s Tailscale IPv4 address, such as 100.101.102.103."
         case .zone: return "Remove the part after %: it only works on this network."
         case .codeLength: return "A code has 12 digits."
         case .codeTypo: return "That code has a typo. Check it against your Mac."
@@ -124,7 +124,6 @@ extension StreamClient {
     func persistSavedMacs() {
         storeSavedMacs()
         recomputeMacs()
-        updateDiscovery()
     }
 
     /// Writes the list only (`recomputeMacs` itself writes what it learns of a Mac's door).
@@ -494,7 +493,6 @@ extension StreamClient {
         #if DEBUG
         print("remote: connected to \(hostName) \(r.phrase)")
         #endif
-        updateDiscovery()
     }
 
     /// Every attempt failed, or the winner failed before its window list. An automatic dial tries
@@ -591,7 +589,6 @@ extension StreamClient {
         tearDown(status: outcome.text)
         reconnect = outcome.reconnect ? lostReconnect(session: s, saved: saved, name: name, remoteAllowed: outcome.remoteAllowed,
                                                       afterQuit: goodbye?.reason == Goodbye.quit) : nil
-        updateDiscovery()
         if outcome.reconnect {
             scheduleReconnectRetry()
             reconnectIfListed()
@@ -621,7 +618,6 @@ extension StreamClient {
         tearDown(status: outcome.text)
         reconnect = nil
         reconnectAtReturn = lostReconnect(session: s, saved: saved, name: name, remoteAllowed: outcome.remoteAllowed)
-        updateDiscovery()
     }
 
     /// A session ended by a notice (GoodbyePolicy): the Mac's words as the status line, spoken like
@@ -952,6 +948,7 @@ extension StreamClient {
         case .failure(.zone): pairing = .failed(.zone); return
         case .failure: pairing = .failed(.address); return
         }
+        guard Tailscale.isDevice(address.host) else { pairing = .failed(.address); return }
         switch PairingCode.check(codeText) {
         case .failure(.length): pairing = .failed(.codeLength)
         case .failure(.typo): pairing = .failed(.codeTypo)
@@ -989,7 +986,11 @@ extension StreamClient {
 
     /// The QR path: the link's addresses one at a time, pinned to its key.
     func pair(link: PairLink, overlay: Bool, scanned: Bool = false) {
-        let addresses = link.addresses.map(RemoteDialPolicy.address(for:))
+        let addresses = link.addresses.filter { Tailscale.isDevice($0.host) }.map(RemoteDialPolicy.address(for:))
+        guard !addresses.isEmpty else {
+            pairing = .failed(.macSaid("Connect your Mac to Tailscale and open a new pairing code."))
+            return
+        }
         let candidates = RemoteDialPolicy.order(addresses, remotePort: link.port, lastWorked: nil, localIPv4: Self.localIPv4Networks())
         startPairing(candidates: candidates, pin: link.fingerprint, key: { _ in PairingProof.qrKey(secret: link.secret) },
                      method: PairRequest.qr, macName: link.name, port: link.port, addresses: addresses, typed: nil,
@@ -1011,6 +1012,10 @@ extension StreamClient {
     private func startPairing(candidates: [RemoteDialPolicy.Candidate], pin: Data?, key: @escaping (Data) -> SymmetricKey?,
                               method: String, macName: String?, port: Int, addresses: [MacAddress], typed: MacAddress?,
                               overlay: Bool, scannedSecret: Data?, busyRetried: Bool) {
+        guard Tailscale.localTunnel() != nil else {
+            pairing = .failed(.macSaid("Connect this device to Tailscale, then try pairing again."))
+            return
+        }
         lastScannedSecret = scannedSecret
         pairingAttempt += 1
         let attempt = pairingAttempt

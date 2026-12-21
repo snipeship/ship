@@ -16,7 +16,6 @@ struct MenuEntry: Equatable {
         /// the item shows.
         case setVirtualDisplay(Bool)
         case setVirtualDesktop(Bool)
-        case setDirectWireless(Bool)
         case setSendAudio(Bool)
         case setMaxFPS(Int), setBitrate(Int), setCaptureScale(CGFloat)
         case toggleLaunchAtLogin
@@ -29,8 +28,6 @@ struct MenuEntry: Equatable {
         /// "‹device› Wants to Pair": the window that shows its code brought forward, else one
         /// opened on the Mac, asked by that device.
         case showPairingRequest(name: String, showing: Bool)
-        /// Sill 0.4 Is Available…: the release's page on GitHub, in the browser (UpdateChecker).
-        case openUpdate(URL)
     }
 
     var kind: Kind
@@ -59,27 +56,8 @@ struct LoginState: Equatable {
 /// The status menu, top to bottom. Titles are title case, subtitles sentence case. The controls
 /// mirror the Settings window and only ever set the app's settings.
 enum MenuBuilder {
-    /// Update Now as the menu's update item needs it (AppUpdater.menu). `.none`: not in this build, and
-    /// the item is what it was before Update Now.
-    struct UpdateMenuState: Equatable {
-        var phase: UpdateInstallPolicy.Phase = .idle
-        var available = false
-        var refusal: UpdateInstallPolicy.Refusal?
-        /// This Sill is a nightly: its build, for the item's "You have nightly 0.6.2 (1597)".
-        var runningBuild: Int?
-
-        static let none = UpdateMenuState()
-    }
-
-    /// `update`: a newer release the update check found, and this Sill's version: one item right
-    /// after the card and anything needing attention. The glyph never changes for it: the attention
-    /// glyph means Sill needs the person before it can work, and an update needs nothing. With Update
-    /// Now available (`install`) the item opens Settings › General, where its button is, and says how
-    /// an update under way goes; otherwise it opens the release's page, as before.
     static func entries(presentation p: StatusPresentation, config: HostConfig, login: LoginState,
-                        permissions: PermissionState,
-                        update: (offer: UpdatePolicy.Offer, running: SillVersion)? = nil,
-                        install: UpdateMenuState = .none) -> [MenuEntry] {
+                        permissions: PermissionState) -> [MenuEntry] {
         var menu: [MenuEntry] = [MenuEntry(kind: .card, title: p.header)]
         for a in p.attention {
             let action: MenuEntry.Action = switch a.action {
@@ -93,18 +71,6 @@ enum MenuBuilder {
             }
             menu.append(MenuEntry(kind: .item, title: a.title, subtitle: a.subtitle, enabled: action != .none,
                                   attention: true, action: action))
-        }
-        if let update {
-            if install.available {
-                let item = UpdateInstallPolicy.menuItem(install.phase, offered: update.offer.version, running: update.running,
-                                                        available: true, refusal: install.refusal, offeredBuild: update.offer.build,
-                                                        runningBuild: install.runningBuild)
-                menu.append(MenuEntry(kind: .item, title: item.title, subtitle: item.subtitle,
-                                      action: item.opensSettings ? .showSettingsTab(.general) : .openUpdate(update.offer.url)))
-            } else {
-                menu.append(MenuEntry(kind: .item, title: UpdatePolicy.menuTitle(update.offer),
-                                      subtitle: UpdatePolicy.menuSubtitle(running: update.running), action: .openUpdate(update.offer.url)))
-            }
         }
         menu.append(.separator)
 
@@ -142,13 +108,6 @@ enum MenuBuilder {
                               checked: config.sendAudio, action: .setSendAudio(!config.sendAudio)))
         menu.append(.separator)
 
-        // How Sill runs on this Mac, not the picture: devices reach it over peer-to-peer Wi-Fi too.
-        // Here as well as in Settings because it is situational (on in a café, off at home).
-        menu.append(MenuEntry(kind: .item, title: "Direct Wireless Connection",
-                              subtitle: "No shared network needed; Wi\u{2011}Fi streams can stutter",
-                              checked: config.directWireless, action: .setDirectWireless(!config.directWireless)))
-        // Opens the pane rather than toggling: turning it on is worth reading what it does, and the
-        // internet switch stays one deliberate step deeper, never in the menu.
         if let note = p.remoteAccessNote {
             menu.append(MenuEntry(kind: .item, title: "Remote Access…", subtitle: note, action: .showSettingsTab(.remoteAccess)))
         }
@@ -181,19 +140,14 @@ enum MenuBuilder {
     }
 
     /// The live menu for `model` as it would open now (the status item's rebuild, and
-    /// -SillPrintMenuAfter): its presentation, settings, login item, permissions and any update the
-    /// check found.
+    /// -SillPrintMenuAfter).
     @MainActor
     static func entries(for model: AppModel) -> [MenuEntry] {
         let login = LoginState(available: model.loginItem.available, on: model.loginItem.isOn,
                                needsApproval: model.loginItem.needsApproval, error: model.loginItem.error)
         let permissions = PermissionState(screenRecording: model.permissions.screenRecording,
                                           accessibility: model.permissions.accessibility)
-        // Update Now's own choice where it has one (a nightly), else the check's.
-        let update = (model.updater.offered ?? model.updates.offer).flatMap { offer in model.updates.runningVersion.map { (offer: offer, running: $0) } }
-        if update != nil { model.updater.refresh() }
-        return entries(presentation: model.presentation, config: model.settings.config, login: login, permissions: permissions,
-                       update: update, install: model.updater.menu)
+        return entries(presentation: model.presentation, config: model.settings.config, login: login, permissions: permissions)
     }
 
     /// The menu as text, for the previews: "✓" checked, "⚠" attention, "(off)" disabled.
@@ -333,7 +287,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .openPrivacy: model.permissions.openPrivacyPane()
         case .setVirtualDisplay(let on): model.settings.config.virtualDisplay = on
         case .setVirtualDesktop(let on): model.settings.config.virtualDesktop = on
-        case .setDirectWireless(let on): model.settings.config.directWireless = on
         case .setSendAudio(let on): model.settings.config.sendAudio = on
         case .setMaxFPS(let fps): model.settings.config.maxFPS = fps
         case .setBitrate(let bitrate): model.settings.config.bitrate = bitrate
@@ -344,7 +297,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .showSettingsTab(let tab): model.showSettings?(tab)
         case .showPairing: model.pairDevice()
         case .showPairingRequest(let name, let showing): model.showPairingRequest(name: name, showing: showing)
-        case .openUpdate(let url): NSWorkspace.shared.open(url)   // the browser; no modal loop
         case .quit: NSApp.terminate(nil)
         }
     }

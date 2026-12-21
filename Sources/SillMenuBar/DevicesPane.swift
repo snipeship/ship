@@ -16,7 +16,6 @@ struct LiveDevicesPane: View {
 
     var body: some View {
         DevicesPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
-                    requirePairing: Binding(get: { settings.config.requirePairing }, set: { model.setRequirePairing($0) }),
                     showPairingWindowToScreenSharing: $settings.showPairingWindowToScreenSharing,
                     offConsoleView: $settings.config.offConsoleView,
                     lockAfterSession: $settings.config.lockAfterSession,
@@ -38,7 +37,6 @@ struct LiveDevicesPane: View {
                                                         if on { model.permissions.requestSystemAudio() }
                                                     }),
                     systemAudio: model.permissions.systemAudio,
-                    requirePairingProblem: model.requirePairingProblem,
                     privacyLock: model.coordinator?.status.snapshot.privacyLock ?? PrivacyLockStatus(),
                     accessibility: model.permissions.accessibility,
                     actions: DevicesPane.Actions(pair: { model.pairDevice() },
@@ -64,7 +62,6 @@ struct DevicesPane: View {
     }
 
     let status: RemoteStatus
-    @Binding var requirePairing: Bool
     /// Screen Sharing and other remote desktop apps show the pairing window (off by default).
     @Binding var showPairingWindowToScreenSharing: Bool
     /// Show this account while another user is on the screen (HostConfig.offConsoleView; docs/off-console-plan.md).
@@ -96,8 +93,6 @@ struct DevicesPane: View {
     /// later, with its warning while System Audio Recording is not allowed (PermissionsModel.systemAudio).
     @Binding var darkenSilencesSpeakers: Bool
     var systemAudio: DarkenPolicy.Speakers.Access = .unavailable
-    /// The last Require pairing change the identity store did not keep.
-    var requirePairingProblem: AppModel.RequirePairingProblem?
     /// The lock's state as the host runs it: its warning (no display to type the password at, or the last lock
     /// that failed).
     var privacyLock = PrivacyLockStatus()
@@ -123,27 +118,12 @@ struct DevicesPane: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Require pairing", isOn: $requirePairing)
-                    .disabled(unavailable != nil)
+                LabeledContent("Pairing", value: "Required")
                 if let problem = unavailable {
                     Warning("Devices can’t connect: Sill couldn’t use its key in your keychain (\(withoutFullStop(problem))). Quit Sill and open it again, and choose Always Allow if the keychain asks.")
-                } else if let p = requirePairingProblem {
-                    let reason = withoutFullStop(p.reason)
-                    Warning(p.wanted
-                            ? "Pairing is required until Sill quits: Sill couldn’t update the keychain (\(reason)). Try again."
-                            : "Pairing is still required: Sill couldn’t update the keychain (\(reason)). Try again.")
                 }
             } footer: {
-                if requirePairing {
-                    Footnote("Each iPhone or iPad pairs once: over the USB cable by itself, or on Wi\u{2011}Fi with a code this Mac shows when the device asks. Everything devices send and receive is encrypted.")
-                } else {
-                    Label("Any device on your network (or nearby, with Direct Wireless Connection on) and any app on this Mac can see and control it without pairing. Connections are still encrypted.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Footnote("Connect both devices to Tailscale. Choose Pair iPhone or iPad… and scan the code in Sill. Paired devices use an encrypted connection.")
             }
             Section {
                 Toggle("Show the pairing window to screen sharing", isOn: $showPairingWindowToScreenSharing)
@@ -256,7 +236,7 @@ struct DevicesPane: View {
         } header: {
             Text("Paired Devices")
         } footer: {
-            Footnote("A paired device can see and control this Mac on your network, nearby, and from afar while Remote Access is on. If one is lost, remove it here.")
+            Footnote("Paired devices can control this Mac over Tailscale while Remote Access is on. Remove any device you no longer trust.")
         }
     }
 }

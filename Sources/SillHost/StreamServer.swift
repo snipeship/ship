@@ -467,22 +467,6 @@ final class StreamServer {
     var homeTLS: Bool { homeDoor != nil }
 
     private var listener: NWListener                 // replaced whole, never reconfigured
-    /// The Mac's name and `_sill._tcp`, a test registration (SILL_TEST_SERVICE_TYPE), or nil (the
-    /// synthetic hosts, which devices must never find).
-    private let serviceNameAndType: (name: String, type: String)?
-    /// The TXT record for each registration (a host with an identity: a fresh recognition tag each
-    /// time, RecognitionTag); nil registers none, as before. Set before `start()`; called on the
-    /// network queue.
-    var txtRecord: (() -> NWTXTRecord?)?
-    /// The service to attach: built anew at init, in `start()` and after a Direct Wireless
-    /// replacement, so every registration carries a fresh tag. On `queue` (or before `start()`).
-    private func makeService() -> NWListener.Service? {
-        guard let s = serviceNameAndType else { return nil }
-        if let txt = txtRecord?() { return NWListener.Service(name: s.name, type: s.type, domain: nil, txtRecord: txt) }
-        return NWListener.Service(name: s.name, type: s.type)
-    }
-    /// A test registration is announced once in the log and never reaches `onServiceRegistered`.
-    private let serviceIsTest: Bool
     /// A test host (DoorPolicy.isTestHost: it does not advertise and is not Sill.app's own
     /// executable): the only kind the TEST ONLY hooks touch.
     private let testHost: Bool
@@ -510,19 +494,6 @@ final class StreamServer {
         let queue = DispatchQueue(label: "sill.net", qos: .userInteractive)
         self.queue = queue
         let test = DoorPolicy.isTestHost(advertises: advertise, bundled: !testHooks)
-        // The synthetic test host does not advertise: a device would otherwise find it, connect,
-        // and show the test pattern (Noah saw "a white moving wall", 2026-09-23). Test clients
-        // connect to it by port.
-        if advertise {
-            serviceNameAndType = (Host.current().localizedName ?? "Mac", serviceType)
-            serviceIsTest = false
-        } else if test, let type = Self.testServiceType {
-            serviceNameAndType = ("Sill test \(getpid())", type)
-            serviceIsTest = true
-        } else {
-            serviceNameAndType = nil
-            serviceIsTest = false
-        }
         testHost = test
         (deviceFloor, testGoodbye) = Self.gateSettings(testHost: test)
         homeMode = home
@@ -531,23 +502,10 @@ final class StreamServer {
         homeDoor = door
         // TEST ONLY: SILL_TEST_LOOPBACK, on a test host alone (anywhere else TestHooks says it is ignored).
         if test, Self.testLoopback { print("Test listener: loopback only (SILL_TEST_LOOPBACK); reach this host at 127.0.0.1.") }
-        listener = try Self.makeListener(peerToPeer: false, port: nil, tls: door?.tlsOptions(), loopback: test && Self.testLoopback)
-        listener.service = makeService()
+        listener = try Self.makeListener(peerToPeer: false, port: nil, tls: door?.tlsOptions())
         wire(listener)
         door?.server = self
     }
-
-    /// TEST ONLY: SILL_TEST_SERVICE_TYPE (see the type's doc comment). Read once. Only a
-    /// `_name._tcp` other than Sill's own is taken, so a device can never find a test host; anything
-    /// else is ignored with one line.
-    private static let testServiceType: String? = {
-        guard let type = ProcessInfo.processInfo.environment["SILL_TEST_SERVICE_TYPE"], !type.isEmpty else { return nil }
-        let name = type.hasPrefix("_") && type.hasSuffix("._tcp") ? type.dropFirst().dropLast(5) : ""
-        let valid = (1...15).contains(name.count) && type != "_sill._tcp"
-            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
-        if !valid { print("SILL_TEST_SERVICE_TYPE=\(type) ignored: a test type is _name._tcp, and never _sill._tcp.") }
-        return valid ? type : nil
-    }()
 
     /// The device floor, and a test goodbye: DeviceGate's constant, except on a test host where
     /// SILL_TEST_MIN_DEVICE_VERSION replaces it and SILL_TEST_GOODBYE (a JSON Goodbye, sent as
@@ -699,8 +657,7 @@ final class StreamServer {
     /// TLS when `tls` is given (a TLS home door: the Door's options with its verify block), plain
     /// TCP otherwise, exactly as before; on 127.0.0.1 alone with `loopback` (a test host's
     /// SILL_TEST_LOOPBACK).
-    private static func makeListener(peerToPeer: Bool, port: NWEndpoint.Port?, tls: NWProtocolTLS.Options?,
-                                     loopback: Bool) throws -> NWListener {
+    private static func makeListener(peerToPeer: Bool, port: NWEndpoint.Port?, tls: NWProtocolTLS.Options?) throws -> NWListener {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         // A client that vanishes without closing (app killed, Wi-Fi gone) would otherwise stay
@@ -719,15 +676,14 @@ final class StreamServer {
             params.serviceClass = .interactiveVideo   // WMM video class on Wi-Fi: shorter queues, higher priority
             params.includePeerToPeer = peerToPeer     // Direct Wireless Connection only (see the MARK above)
         }
-        if loopback { Self.bindToLoopback(params, port: port); return try NWListener(using: params) }
-        if let port { return try NWListener(using: params, on: port) }
+        Self.bindToLoopback(params, port: port)
         return try NWListener(using: params)
     }
 
     /// The same, in this door's mode: a replacement speaks as the listener it replaces, on 127.0.0.1
     /// alone when that one was (SILL_TEST_LOOPBACK).
     private func makeListener(peerToPeer: Bool, port: NWEndpoint.Port?) throws -> NWListener {
-        try Self.makeListener(peerToPeer: peerToPeer, port: port, tls: homeDoor?.tlsOptions(), loopback: loopbackOnly)
+        try Self.makeListener(peerToPeer: peerToPeer, port: port, tls: homeDoor?.tlsOptions())
     }
 
     /// TEST ONLY (SILL_TEST_LOOPBACK): `params` accept only on the loopback interface, bound to
@@ -761,23 +717,6 @@ final class StreamServer {
             }
             onListenerState?(state)
         }
-        l.serviceRegistrationUpdateHandler = { [weak self, weak l] change in
-            guard let self, let l, l === self.listener else { return }
-            if serviceIsTest {
-                // TEST ONLY: one line a test can read, from the listener's own parameters. Never
-                // forwarded, so the app keeps its "Test Pattern Mode … port N" status.
-                if case .add(let endpoint) = change, case .service(let name, _, _, _) = endpoint {
-                    let p2p = l.parameters.includePeerToPeer ? "on" : "off"
-                    print("Test service registered as \"\(name)\" (\(serviceNameAndType?.type ?? "?"), peer-to-peer \(p2p)); no device browses this type.")
-                }
-                return
-            }
-            if case .add(let endpoint) = change, case .service(let name, _, _, _) = endpoint {
-                onServiceRegistered?(name)
-            } else if case .remove = change {
-                onServiceRegistered?(nil)
-            }
-        }
         // A connection no longer depends on the listener that accepted it, so it is served
         // whichever listener it came from.
         let acceptsPeerToPeer = l.parameters.includePeerToPeer
@@ -805,7 +744,6 @@ final class StreamServer {
         let oldPort = old.port   // nil for a listener that failed or was never ready: any port then
         // Its registration ending is not the Mac leaving: the status keeps the name through the
         // replacement, whose own registration brings it back.
-        old.serviceRegistrationUpdateHandler = nil
         old.stateUpdateHandler = { [weak self] state in
             guard let self, case .cancelled = state, swap == .cancelling(n) else { return }
             bindReplacement(on: oldPort, swap: n)
@@ -854,9 +792,8 @@ final class StreamServer {
         guard swap == .settling(n), l === listener else { return }
         swap = .idle
         if wantedPeerToPeer != peerToPeer { beginSwap(); return }
-        l.service = makeService()
         let at = l.port.map { " on port \($0.rawValue)" } ?? ""
-        print("Direct wireless \(peerToPeer ? "on" : "off"): listening\(at) again" + (serviceNameAndType == nil ? "." : ", advertised again."))
+        print("Direct wireless \(peerToPeer ? "on" : "off"): listening\(at) again" + ".")
         if !peerToPeer { disconnectPeerToPeerClients() }
     }
 
@@ -967,11 +904,14 @@ final class StreamServer {
         if !peerToPeer { disconnectPeerToPeerClients() }
     }
 
-    /// Starts listening and advertising. Thread-safe: from here on the listener lives on `queue`.
+    /// Starts the loopback test listener. Thread-safe: from here on the listener lives on `queue`.
     /// A closed home door (no identity) never listens: one line, and the CLI exits as it does when
     /// its listener fails; the app keeps running and says why.
     func start() {
         queue.async { [self] in
+            // Only the explicit loopback test harness needs the old home listener.
+            // Real sessions arrive through RemoteServer, bound to the tunnel.
+            guard loopbackOnly else { return }
             if case .closed(let why) = homeMode {
                 print("Home door unavailable: \(why).")
                 if onListenerFailed == nil { exit(1) }   // the CLI, as when its listener fails
@@ -981,7 +921,6 @@ final class StreamServer {
             if wantedPeerToPeer != peerToPeer {
                 do {
                     let l = try makeListener(peerToPeer: wantedPeerToPeer, port: nil)
-                    l.service = makeService()
                     wire(l)
                     listener = l
                     peerToPeer = wantedPeerToPeer
@@ -990,21 +929,7 @@ final class StreamServer {
                 }
             }
             started = true
-            // The TXT record is set by now (the coordinator sets it before start): a fresh tag.
-            if txtRecord != nil { listener.service = makeService() }
             listener.start(queue: queue)
-        }
-    }
-
-    /// Require pairing changed: the TXT record's `p` again. Setting the running listener's service
-    /// with the same name and type updates the record in place (H0's P1: no removal, no "(2)", and
-    /// no registration callback, so the status keeps its name). During a Direct Wireless
-    /// replacement it does nothing: the replacement's advertising step reads the current value.
-    /// Thread-safe.
-    func updateService() {
-        queue.async { [self] in
-            guard started, swap == .idle, serviceNameAndType != nil, txtRecord != nil else { return }
-            listener.service = makeService()
         }
     }
 

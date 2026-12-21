@@ -54,7 +54,7 @@ package final class FileStore {
     /// What a kept file is marked as coming from: "‹device›, through Sill" in Get Info's Where from.
     private let agentBundleID: String
 
-    package init(destination: URL, agentBundleID: String = Bundle.main.bundleIdentifier ?? "me.saffer.sill.mac") {
+    package init(destination: URL, agentBundleID: String = Bundle.main.bundleIdentifier ?? "local.snipeship.sill.mac") {
         self.destination = destination.standardizedFileURL
         self.agentBundleID = agentBundleID
     }

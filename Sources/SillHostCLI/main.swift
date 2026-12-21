@@ -239,18 +239,15 @@ if let raw = CommandLine.arguments.first(where: { $0.hasPrefix("--virtual-deskto
 // PORT or any free port, so it never collides with Sill.app's 7455. A new in-memory identity and
 // trust list every run. A pairing window is always open (a fresh one after each use or expiry);
 // its code and link are printed here, to this process's stdout only, and again when a device
-// near the Mac asks (kind 21). `--internet` also admits sources outside this Mac's networks and
-// VPNs. TEST ONLY: SILL_TEST_REMOTE_DIR=<dir> keeps the identity and pairings in a 0700
+// near the Mac asks (kind 21). TEST ONLY: SILL_TEST_REMOTE_DIR=<dir> keeps the identity and pairings in a 0700
 // directory, on a --synthetic host only.
 let remoteFlag = CommandLine.arguments.first { $0 == "--remote" || $0.hasPrefix("--remote=") }
-let internetFlag = CommandLine.arguments.contains("--internet")
-if internetFlag && remoteFlag == nil {
-    print("--internet needs --remote.")
+if CommandLine.arguments.contains("--internet") {
+    print("This build only supports Tailscale. Use --remote.")
     exit(2)
 }
 if let remoteFlag {
     config.remoteAccess = true
-    config.internetAccess = internetFlag
     if remoteFlag.hasPrefix("--remote=") {
         guard let p = Int(remoteFlag.dropFirst("--remote=".count)), (1024...65535).contains(p) else {
             print("--remote=PORT takes a port from 1024 to 65535.")
@@ -330,6 +327,10 @@ if CommandLine.arguments.contains("--virtual-display-selftest") {
 var coordinator: StreamCoordinator?
 
 func startHost() {
+    guard config.remoteAccess || (synthetic && ProcessInfo.processInfo.environment["SILL_TEST_LOOPBACK"] == "1") else {
+        print("Use --remote to serve paired devices over Tailscale.")
+        exit(2)
+    }
     Task { @MainActor in
         do {
             let remote = config.remoteAccess || pairingFlag ? makeRemoteAccess() : nil
@@ -337,9 +338,6 @@ func startHost() {
                                           homePairing: pairingFlag, testHooks: true)
             coordinator = c
             await c.start(preselect: preselect)
-            if remote != nil, internetFlag {
-                print("Internet access on for this run: the remote door also admits paired devices from outside this Mac's networks and VPNs.")
-            }
             remote?.openPairing(requestedBy: nil)
             if synthetic { print("Synthetic mode: pick Desktop on the device (or from a test client) to stream a test pattern.") }
             if virtualDisplay { print("Virtual display mode: a picked window streams from its own HiDPI display; Ctrl-C puts it back.") }
@@ -352,7 +350,7 @@ func startHost() {
             if noVirtualDesktopApps {
                 print("Open apps on the Virtual Desktop off for this run: an app picked from a device's Apps list is picked as before, its window streaming alone.")
             }
-            print("\(c.windowCount) windows on screen. Advertising _sill._tcp on the local network.")
+            print("\(c.windowCount) windows on screen. Local discovery is disabled.")
             if c.active == .none { print("Nothing is streaming yet: pick a window from the iOS app. Ctrl-C to stop.") }
             if audioFlag {
                 print(synthetic ? "Audio on for this run (beta): devices that play sound get a test tone with the test pattern."

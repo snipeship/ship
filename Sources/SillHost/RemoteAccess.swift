@@ -3,25 +3,15 @@ import Network
 import Security
 import StreamProtocol
 
-/// Pairing and remote access on one host (docs/remote-access-plan.md §4.10; pairing at home,
-/// docs/home-pairing-plan.md §4.6): the Mac's identity and trust list, Require pairing, the pairing
-/// window, the asks at the home door (the cable, the limits), the addresses (Reachability,
-/// RouterAddress, AddressList), the remote door (RemoteServer) and kind 18. The coordinator owns
-/// one: Sill.app always, SillHost only with --remote or --pairing. Main actor; both doors run on
-/// the network queue and read only `trust`, a lock-protected snapshot replaced whole on every
-/// change, so nothing there waits on this actor. (The name stays: it owns pairing for both doors.)
-///
-/// Only the Mac widens exposure: Remote Access, the port, internet access and Require pairing
-/// come from HostConfig (the app's settings, the identity store, the CLI's flags), never from a
-/// device. A pairing never turns Remote Access on by itself, and a window a device opened by
-/// asking never runs the remote door.
+/// Manages the local identity, device trust, pairing window and the tunnel listener.
+/// Only the Mac can change its port or turn Remote Access on or off.
 ///
 /// Secrets: the pairing code and the QR secret leave this type only through `onPairingOffer` (the
 /// app shows its window, the CLI prints). They are never in the status, a log line, kind 16 or 18,
 /// or a TXT record.
 ///
 /// TEST ONLY, on a test host (DoorPolicy.isTestHost): SILL_TEST_PAIRING_TTL=<s> shortens the
-/// window, SILL_TEST_NO_ROUTER=1 skips the router query, SILL_TEST_ASK_FROM_THIS_MAC=1 judges an
+/// window, SILL_TEST_ASK_FROM_THIS_MAC=1 judges an
 /// ask from this Mac as one from another device, SILL_TEST_ASK_QUIET=<s> replaces the ask limits'
 /// 600 s, and the address list starts with 127.0.0.1.
 @MainActor
@@ -75,10 +65,8 @@ package final class RemoteAccess {
     let trust = TrustBox()
     private var remoteAccess = false
     private var remotePort = HostConfig.defaultRemotePort
-    private var internetAccess = false
+    private let internetAccess = false
     private var requirePairing = true
-    private var addressName: ParsedAddress?
-    private var addressNameText = ""
 
     private weak var server: StreamServer?
     private weak var status: HostStatus?
@@ -90,12 +78,8 @@ package final class RemoteAccess {
     private var homeTLS = false
     /// The home door has no listener at all (fail closed), and why.
     private var homeUnavailable: String?
-    private var announcedHomeDoor = false
     private var reachability: Reachability?
     private var reach: Reachability.Snapshot?
-    private var router: RouterAddress?
-    private var routerInterface: String?
-    private var routerState = RemoteStatus.Router.off
     private var listenerState = RemoteStatus.Listener.off
     private var pairingState = RemoteStatus.Pairing.closed
     private var lastBroadcast: MacInfo?
@@ -103,11 +87,9 @@ package final class RemoteAccess {
     /// cable"), by its key prefix (`RemoteIdentity.shortName`): display only, for the pane's "last
     /// connected". The app keeps it in its defaults (`restoreSeen`, `onSeen`); trust never rests on it.
     private var lastSeen: [String: (at: Date, route: String)] = [:]
-    /// An offer waiting for the door's port and the first address list (at most `offerWait`).
+    /// An offer waiting for the door's port and the first address list.
     private var offerPending: (requestedBy: String?, again: Bool, askedBy: String?)?
-    private var offerDeadline: Task<Void, Never>?
     private var expiryTask: Task<Void, Never>?
-    static let offerWait: TimeInterval = 3
 
     /// The asks' limits (AskLimits): a monotonic clock, so a clock change moves nothing.
     private var askLimits = AskLimits()
@@ -183,8 +165,6 @@ package final class RemoteAccess {
         self.paired = paired
     }
 
-    /// Called by the coordinator's init, before the server starts: the TXT record (the tag, and
-    /// `p` on a TLS home door, from `requirePairing`) goes into the first registration.
     func attach(server: StreamServer, status: HostStatus, macName: String, requirePairing: Bool) {
         self.server = server
         self.status = status
@@ -192,13 +172,9 @@ package final class RemoteAccess {
         testHost = server.isTestHost
         homeTLS = server.homeTLS
         if case .closed(let why) = server.homeMode { homeUnavailable = why }
-        self.requirePairing = requirePairing
+        self.requirePairing = server.loopbackOnly ? requirePairing : true
         askLimits = AskLimits(seconds: AskLimits.testSeconds(testHost: testHost, environment: ProcessInfo.processInfo.environment))
         guard let identity else { publish(); return }
-        let tls = homeTLS, box = trust
-        server.txtRecord = {
-            identity.txtRecord(homeDoor: tls ? HomeDoorTXT.value(requirePairing: box.snapshot.requirePairing) : nil)
-        }
         let door = RemoteServer(server: server, identity: identity, trust: trust)
         door.onListener = { [weak self] state in Task { @MainActor in self?.listenerChanged(state) } }
         let judgeHere: (Door.PairAttempt, @escaping @Sendable (PairResult) -> Void) -> Void = { [weak self] attempt, reply in
@@ -219,24 +195,13 @@ package final class RemoteAccess {
 
     // MARK: Settings (the Mac's own)
 
-    /// The knobs from HostConfig: Remote Access, its port, internet access and Require pairing.
-    /// Starts or stops the door, the watcher and the router query, and publishes. Turning Remote
-    /// Access off closes an open window the remote door runs for and says goodbye to every remote
-    /// session; turning the internet switch off, to those from the internet; turning Require
-    /// pairing on, to every home session without a paired key. The first call (at start) prints
-    /// the TLS home door's line.
-    ///
-    /// The internet switch counts only while Remote Access is on: the pane hides it and the menu
-    /// says "Off" then, yet a pairing window (the Mac's own, or one a device at home asks for)
-    /// runs the door, which admitted internet sources, asked the router and put internet
-    /// addresses into the link. The saved setting stays as it is, for when Remote Access is back.
+    /// Apply local controls. Internet access is unavailable, including for previously saved settings.
     package func apply(_ config: HostConfig) {
         guard identity != nil else { announceHomeDoor(); publish(); return }
-        let wasOn = remoteAccess, wasInternet = internetAccess, wasRequired = requirePairing
+        let wasOn = remoteAccess, wasRequired = requirePairing
         remoteAccess = config.remoteAccess
         remotePort = config.remotePort
-        internetAccess = config.remoteAccess && config.internetAccess
-        requirePairing = config.requirePairing
+        requirePairing = server?.loopbackOnly == true ? config.requirePairing : true
         if wasOn, !remoteAccess {
             if let w = window.current, w.forRemote { window.close(.cancelled); windowClosed(.cancelled, reopen: false) }
             print("Remote access off.")
@@ -247,13 +212,8 @@ package final class RemoteAccess {
             onCutOff?({ $0.isRemote })
             door?.closeSessions(Goodbye.remoteOff, matching: { _ in true },
                                 line: { name, endpoint in "Remote access off: disconnecting \(name) at \(endpoint)." })
-        } else if wasInternet, !internetAccess {
-            onCutOff?({ $0.isRemote && $0.origin == .internet })
-            door?.closeSessions(Goodbye.internetOff, matching: { $0.origin == .internet },
-                                line: { name, endpoint in "Internet access off: disconnecting \(name) at \(endpoint)." })
         }
         if homeTLS, requirePairing != wasRequired {
-            server?.updateService()      // `p` in the TXT record, in place
             if requirePairing {
                 // The snapshot already refuses unpaired keys at the next handshake; these are the
                 // ones admitted while it was off.
@@ -273,58 +233,8 @@ package final class RemoteAccess {
         broadcastIfChanged()
     }
 
-    /// The TLS home door's startup line, once.
     private func announceHomeDoor() {
-        guard !announcedHomeDoor else { return }
-        announcedHomeDoor = true
-        guard homeTLS, homeUnavailable == nil else { return }
-        if requirePairing {
-            print("Home door: TLS, pairing required (\(paired.count) paired).")
-        } else {
-            print("Home door: TLS, pairing not required.")
-        }
-    }
-
-    /// Require pairing as the identity store keeps it (docs/home-pairing-plan.md §6.5): off only
-    /// when the record carries this Mac's own signature (RequirePairingValue); on when it was never
-    /// saved, on, with a line, when it cannot be read, and on, with a line, when it is not this
-    /// Mac's own (another app may have made the item: the security review, 2026-09-27).
-    package func storedRequirePairing() -> Bool {
-        guard let store, let identity else { return true }
-        let record: Data?
-        do { record = try store.loadRequirePairing() } catch {
-            print("Require pairing: couldn’t read it \(keyPlace) (\(error)); pairing stays required.")
-            return true
-        }
-        guard let record else { return true }
-        let on = RequirePairingValue.decode(record, macID: identity.macID, verify: { identity.verifyRecord($0, signature: $1) })
-        if on, record != RequirePairingValue.on {
-            print("Require pairing: the setting \(keyPlace) isn’t signed by this Mac’s key; pairing stays required.")
-        }
-        return on
-    }
-
-    /// Saves Require pairing with the trust list, off signed by this Mac's key. Nil when saved;
-    /// otherwise why not, and the caller keeps it as it was.
-    package func saveRequirePairing(_ on: Bool) -> String? {
-        guard let store, let identity else { return identityProblem ?? "no identity" }
-        guard let record = RequirePairingValue.encode(on, macID: identity.macID, sign: { identity.signRecord($0) }) else {
-            print("Require pairing: couldn’t sign it with this Mac’s key \(keyPlace).")
-            return "this Mac’s key couldn’t sign it"
-        }
-        do { try store.saveRequirePairing(record); return nil } catch {
-            print("Require pairing: couldn’t save it \(keyPlace) (\(error)).")
-            return "\(error)"
-        }
-    }
-
-    /// The address name setting ("home.example.net" or "home.example.net:17455"), checked by the
-    /// address parser; anything it refuses counts as none.
-    package func setAddressName(_ text: String) {
-        addressNameText = text
-        if case .success(let a) = AddressParser.parse(text) { addressName = a } else { addressName = nil }
-        publish()
-        broadcastIfChanged()
+        if server?.loopbackOnly == true { print("Test host: home listener on loopback only.") }
     }
 
     // MARK: Pairing
@@ -829,28 +739,18 @@ package final class RemoteAccess {
         }
     }
 
-    /// The offer of a window the remote door runs for needs the door's port and an address list:
-    /// made at once when both are known, else as soon as they are (at most `offerWait` later). A
-    /// window the home door alone takes proofs for is offered at once, with no address.
+    /// A remote QR code is useful only once the tunnel address and listening port are known.
     private func makeOffer(requestedBy: String?, again: Bool, askedBy: String? = nil) {
         offerPending = (requestedBy, again, askedBy)
-        deliverOfferIfReady(force: false)
-        if offerPending != nil {
-            offerDeadline?.cancel()
-            offerDeadline = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(Self.offerWait))
-                guard !Task.isCancelled else { return }
-                self?.deliverOfferIfReady(force: true)
-            }
-        }
+        deliverOfferIfReady()
     }
 
-    private func deliverOfferIfReady(force: Bool) {
+    private func deliverOfferIfReady() {
         guard let pendingOffer = offerPending, let identity, let w = window.current else { offerPending = nil; return }
         let port: Int
         var links: [ParsedAddress] = []
         if w.forRemote {
-            guard let p = doorPort, force || reach != nil else { return }
+            guard case .listening(let p) = listenerState, !addresses().isEmpty else { return }
             port = p
             links = addresses().prefix(PairLink.maxAddresses).compactMap { a -> ParsedAddress? in
                 guard case .success(var p) = AddressParser.parse(a.host) else { return nil }
@@ -863,7 +763,6 @@ package final class RemoteAccess {
             port = doorPort ?? HostConfig.defaultRemotePort
         }
         offerPending = nil
-        offerDeadline?.cancel()
         let link = PairLink(fingerprint: identity.fingerprint, secret: w.secret, name: macName, port: port, addresses: links)
         // A device-opened window the Mac's user has since opened over (`makeRemote`) is offered as
         // theirs: its link has addresses now, and the app shows it as it shows its own.
@@ -885,10 +784,10 @@ package final class RemoteAccess {
     private var remoteWindowOpen: Bool { window.current?.forRemote ?? false }
 
     private func updateDoor() {
-        door?.set(wanted: remoteAccess || remoteWindowOpen, port: remotePort)
+        door?.set(wanted: remoteAccess, port: remotePort, tunnel: reach?.tunnel)
     }
 
-    /// Reachability runs with the door; the router is asked only with the internet switch on.
+    /// Watch the local tunnel while Remote Access is enabled.
     private func updateWatchers() {
         let wanted = identity != nil && (remoteAccess || remoteWindowOpen)
         if wanted, reachability == nil {
@@ -898,57 +797,37 @@ package final class RemoteAccess {
         } else if !wanted, let r = reachability {
             r.stop()
             reachability = nil
-        }
-        let skipRouter = testHost && ProcessInfo.processInfo.environment["SILL_TEST_NO_ROUTER"] == "1"
-        let routerWanted = wanted && internetAccess && !skipRouter
-        let interface = reach.map { AddressList.routerInterface(Reachability.input($0)) } ?? nil
-        if routerWanted, router == nil || interface != routerInterface {
-            router?.stop()
-            routerInterface = interface
-            router = RouterAddress(interface: interface) { [weak self] r in
-                self?.routerState = r
-                self?.publish()
-                self?.broadcastIfChanged()
-            }
-            routerState = router == nil ? .noAnswer : .asking
-        } else if !routerWanted, let r = router {
-            r.stop()
-            router = nil
-            routerState = .off
-        } else if !routerWanted {
-            routerState = .off
+            reach = nil
         }
     }
 
     private func reachabilityChanged(_ snapshot: Reachability.Snapshot) {
         guard reachability != nil else { return }
-        let first = reach == nil
         reach = snapshot
         publishTrust()
-        door?.retryNow()
+        updateDoor()
         updateWatchers()
         publish()
         broadcastIfChanged()
-        if first { deliverOfferIfReady(force: false) }
+        deliverOfferIfReady()
     }
 
     private func listenerChanged(_ state: RemoteStatus.Listener) {
         listenerState = state
         publish()
         broadcastIfChanged()
-        if case .listening = state { deliverOfferIfReady(force: false) }
+        if case .listening = state { deliverOfferIfReady() }
     }
 
     /// In dial order; empty while Remote Access is off and no window the remote door runs for is
     /// open.
     private func addresses() -> [MacAddress] {
         guard remoteAccess || remoteWindowOpen else { return [] }
-        var input = reach.map(Reachability.input) ?? AddressList.Input()
-        input.internet = internetAccess
-        input.addressName = addressName
-        if case .address(let a) = routerState { input.routerIPv4 = a }
-        input.testLoopback = testHost
-        return AddressList.build(input)
+        if server?.loopbackOnly == true {
+            return [MacAddress(host: "127.0.0.1", kind: MacAddress.lan, via: "This Mac")]
+        }
+        guard let tunnel = reach?.tunnel else { return [] }
+        return [MacAddress(host: tunnel.address, kind: MacAddress.vpn, via: "Tailscale")]
     }
 
     private func publishTrust() {
@@ -977,14 +856,12 @@ package final class RemoteAccess {
                                        name: d.displayName, model: d.model, pairedAt: Date(timeIntervalSince1970: d.pairedAt),
                                        method: d.method, lastSeen: seen?.at, lastRoute: seen?.route)
         }
-        let input = reach.map(Reachability.input)
         let homeDoor: RemoteStatus.HomeDoor
         if let why = homeUnavailable { homeDoor = .unavailable(why) } else if homeTLS { homeDoor = requirePairing ? .pairingRequired : .open } else { homeDoor = .plain }
         let remote = RemoteStatus(remoteAccess: remoteAccess, internetAccess: internetAccess, listener: listenerState,
                                   addresses: addresses(),
-                                  vpnDown: reach.map { AddressList.vpnDown(setupVPNs: $0.setupVPNs, services: $0.services) } ?? [],
-                                  lanAddress: input.flatMap(AddressList.lanAddress), router: routerState,
-                                  addressName: addressNameText, pairing: pairingState, paired: summaries,
+                                  vpnDown: [], lanAddress: nil, router: .off,
+                                  pairing: pairingState, paired: summaries,
                                   identityProblem: identityProblem, homeDoor: homeDoor, pairingRequest: pairingRequest,
                                   olderDeviceAt: olderDeviceAt)
         status.update { $0.remote = remote }

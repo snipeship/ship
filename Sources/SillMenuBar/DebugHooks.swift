@@ -14,8 +14,8 @@ import StreamProtocol
 ///                                              change settings s seconds after launch, exactly as
 ///                                              a control would (maxFPS, captureScale, bitrate,
 ///                                              awayBitrate, awayCaptureScale,
-///                                              prioritizeSpeed, virtualDisplay, directWireless,
-///                                              sendAudio, remoteAccess, remotePort, internetAccess,
+///                                              prioritizeSpeed, virtualDisplay,
+///                                              sendAudio, remoteAccess, remotePort,
 ///                                              shareClipboard, shareClipboardImages, offConsoleView, lockAfterSession,
 ///                                              lockSleepsDisplay, lockOnlyAfterAway, lockWait=5|30,
 ///                                              darkenScreen=off|away|any, darkenKeysLock,
@@ -26,13 +26,7 @@ import StreamProtocol
 ///                                              headlessDisplay, virtualDesktop,
 ///                                              virtualDesktopSize=device|main|WxH@S, virtualDesktopHz=0|30|60|120,
 ///                                              virtualDesktopApps, virtualDesktopWait=5|30,
-///                                              remoteAddressName=host[:port],
-///                                              updateCheck, showPairingWindowToScreenSharing=0|1,
-///                                              requirePairing=0|1). Saved like any change
-///                                              (requirePairing in the identity store: memory, or
-///                                              SILL_TEST_REMOTE_DIR)
-///     -requirePairing YES|NO                   Require pairing at launch, saved in the identity
-///                                              store as the Devices pane saves it
+///                                              showPairingWindowToScreenSharing=0|1).
 ///     -SillPairAfter <s>                       open a pairing window (Pair iPhone or iPad…) s
 ///                                              seconds after launch. With --synthetic and
 ///                                              SILL_TEST_REMOTE_DIR the link and the code are
@@ -52,20 +46,9 @@ import StreamProtocol
 ///                                              menu does when it opens, its answer shown by the
 ///                                              next print
 ///     -SillQuitAfter <s>                       Quit (NSApp.terminate) s seconds after launch
-///     -SillUpdateFeed <url>                    the update check asks this feed instead of GitHub:
-///                                              a feed on this Mac only (http or https to
-///                                              127.0.0.1, ::1 or localhost; anything else is
-///                                              ignored with one line). With it any http or https
-///                                              release page counts, and test pattern mode checks
-///     -SillUpdateNow 1                         one check right after the host starts, as Check Now
-///     -SillUpdateVersion <v>                   the version the check compares (the bare binary has
-///                                              none, so it never checks without this)
-///     -SillUpdateInterval <s>                  the check's 24 hours become s seconds (the hour's
-///                                              retry s/24, at least 1 s; the launch delay at most
-///                                              s; no jitter)
 ///     -SillPrintMenuAfter <s>                  print the status menu as it would open (as menu.txt
 ///                                              draws it, "menu: " before each line) and Settings ›
-///                                              General's update and firewall lines, s seconds after
+///                                              General's firewall line, s seconds after
 ///                                              launch
 ///     -SillSettingsAfter '<s> <tab>[; <s> <tab> …]'
 ///                                              open Settings on that tab s seconds after launch,
@@ -96,15 +79,12 @@ import StreamProtocol
 ///
 /// These are the bare SillMenuBar binary's (defaults domain "SillMenuBar"; delete it after). Sill.app
 /// itself (`AppModel.bundled`: Sill's own code wherever it runs from, AppIdentity) ignores every
-/// `-Sill…After` hook and `-requirePairing`, each with one line (docs/home-pairing-plan.md §6.6):
+/// `-Sill…After` hook, each with one line (docs/home-pairing-plan.md §6.6):
 /// they open, answer or remove pairings, or change what the doors admit, and any process of this
 /// user can start Sill.app, or a copy of it, with arguments, which then runs with Sill's Screen
 /// Recording and Accessibility grants. `-SillTestScreenHeight` and
 /// `-SillSettingsShot` go with `-SillSettingsAfter` and are ignored the same way: Sill.app has no
-/// use for them. `--synthetic`, `-SillLogFile`,
-/// `-SillRenderPreviews` and the update check's `-SillUpdateFeed`, `-SillUpdateNow`,
-/// `-SillUpdateVersion` and `-SillUpdateInterval` stay: they bear on no door and no pairing (a feed
-/// on this Mac only).
+/// use for them. Only local log, synthetic mode and preview options remain.
 ///
 /// The bare binary (and any --synthetic run) never touches the login keychain: its identity lives
 /// in SILL_TEST_REMOTE_DIR or in memory (AppModel.makeRemoteAccess).
@@ -138,34 +118,6 @@ enum DebugHooks {
         return h > 0 ? CGFloat(h) : nil
     }()
 
-    /// The update check's configuration: GitHub and the plan's schedule, with the running version
-    /// from the bundle, unless the test arguments above say otherwise. Read once, when the model is
-    /// made; nothing here makes a request.
-    static func updateConfiguration(testPattern: Bool) -> UpdateChecker.Configuration {
-        let defaults = UserDefaults.standard
-        var c = UpdateChecker.Configuration()
-        c.testPattern = testPattern
-        c.running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        if let v = defaults.string(forKey: "SillUpdateVersion"), !v.isEmpty { c.running = v }
-        if let raw = defaults.string(forKey: "SillUpdateFeed"), !raw.isEmpty {
-            if let url = URL(string: raw), UpdatePolicy.isLocalFeed(url) {
-                c.feed = url
-                c.testFeed = true
-            } else {
-                print("SillUpdateFeed ignored: only a feed on this Mac (127.0.0.1, ::1 or localhost) is allowed.")
-            }
-        }
-        c.checkAtStart = defaults.bool(forKey: "SillUpdateNow")
-        let interval = defaults.double(forKey: "SillUpdateInterval")
-        if interval > 0 {
-            c.period = interval
-            c.retry = max(1, interval / 24)
-            c.launchDelay = min(UpdatePolicy.launchDelay, interval)
-            c.jitter = 0
-        }
-        return c
-    }
-
     /// The timed hooks, counted from now (launch). In Sill.app, one line for each that was given.
     static func schedule(model: AppModel) {
         let defaults = UserDefaults.standard
@@ -185,21 +137,14 @@ enum DebugHooks {
                 let changes = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 after(delay) {
                     var config = model.settings.config
-                    var addressName: String?
-                    var requirePairing: Bool?
-                    var updateCheck: Bool?
                     var pairingSharing: Bool?
                     for change in changes {
-                        apply(change, to: &config, addressName: &addressName, requirePairing: &requirePairing, updateCheck: &updateCheck,
+                        apply(change, to: &config,
                               pairingSharing: &pairingSharing)
                     }
                     print("SillSetAfter \(parts[0]) s: \(changes.joined(separator: ", "))")
                     model.settings.config = config    // one assignment: several keys, one apply
-                    if let addressName { model.settings.remoteAddressName = addressName }
-                    if let updateCheck { model.settings.updateCheck = updateCheck }
                     if let pairingSharing { model.settings.showPairingWindowToScreenSharing = pairingSharing }
-                    // Through the identity store first, as the Devices pane's switch goes.
-                    if let requirePairing { model.setRequirePairing(requirePairing) }
                 }
             }
         }
@@ -250,7 +195,6 @@ enum DebugHooks {
                 print("SillPrintMenuAfter \(printAfter) s:")
                 let text = MenuBuilder.dump(MenuBuilder.entries(for: model), card: model.presentation)
                 for line in text.split(separator: "\n", omittingEmptySubsequences: false) where !line.isEmpty { print("menu: \(line)") }
-                print("Settings › General's update line: \(model.updates.pane.line)")
                 // The macOS firewall's line as the pane shows it (FirewallRule), with its command.
                 let firewall = model.coordinator?.status.snapshot.firewall
                 if let firewall, let line = FirewallRule.Copy.paneLine(firewall) {
@@ -359,8 +303,8 @@ enum DebugHooks {
         }
     }
 
-    private static func apply(_ change: String, to config: inout HostConfig, addressName: inout String?, requirePairing: inout Bool?,
-                              updateCheck: inout Bool?, pairingSharing: inout Bool?) {
+    private static func apply(_ change: String, to config: inout HostConfig,
+                              pairingSharing: inout Bool?) {
         let kv = change.split(separator: "=", maxSplits: 1).map(String.init)
         guard kv.count == 2 else { print("SillSetAfter: can’t read “\(change)”"); return }
         let (key, value) = (kv[0], kv[1])
@@ -373,11 +317,9 @@ enum DebugHooks {
         case "awayCaptureScale": if let v = Double(value) { config.awayCaptureScale = CGFloat(v) }
         case "prioritizeSpeed": config.prioritizeSpeed = flag
         case "virtualDisplay": config.virtualDisplay = flag
-        case "directWireless": config.directWireless = flag
         case "sendAudio": config.sendAudio = flag
         case "remoteAccess": config.remoteAccess = flag
         case "remotePort": if let v = Int(value) { config.remotePort = v }
-        case "internetAccess": config.internetAccess = flag
         case "shareClipboard": config.shareClipboard = flag
         case "shareClipboardImages": config.shareClipboardImages = flag
         case "offConsoleView": config.offConsoleView = flag
@@ -404,9 +346,6 @@ enum DebugHooks {
         case "shareFiles": config.shareFiles = flag
         case "virtualDesktopWait":
             if let wait = Int(value).flatMap(HostConfig.VirtualDesktopWait.init(rawValue:)) { config.virtualDesktopWait = wait } else { print("SillSetAfter: virtualDesktopWait=5 or 30") }
-        case "remoteAddressName": addressName = value
-        case "requirePairing": requirePairing = flag
-        case "updateCheck": updateCheck = flag
         case "showPairingWindowToScreenSharing": pairingSharing = flag
         default: print("SillSetAfter: no setting called \(key)")
         }
@@ -423,18 +362,15 @@ enum DebugHooks {
 
         // The Devices and Remote Access panes are drawn in each of their states below instead of
         // live (the model has no host here, so they would only ever show "off" and nothing paired).
-        // General's update section is fixed at "Not checked yet.", whatever an earlier run stored;
-        // its states are drawn alone below.
-        let neverChecked = updatePaneSamples()[0].pane
         for tab in SettingsTab.allCases where tab != .remoteAccess && tab != .devices {
             for (name, appearance) in appearances {
-                render(SettingsPane(tab: tab, model: model, previewUpdates: neverChecked, previewClipboardAccess: .allowed)
+                render(SettingsPane(tab: tab, model: model, previewClipboardAccess: .allowed)
                         .background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: out.appendingPathComponent("pane-\(tab.rawValue)-\(name).png"))
             }
         }
         for sample in devicesPaneSamples() {
-            let pane = DevicesPane(status: sample.status, requirePairing: .constant(sample.requirePairing),
+            let pane = DevicesPane(status: sample.status,
                                    showPairingWindowToScreenSharing: .constant(sample.showPairingWindowToScreenSharing),
                                    offConsoleView: .constant(sample.offConsoleView),
                                    lockAfterSession: .constant(sample.lockAfterSession),
@@ -451,7 +387,7 @@ enum DebugHooks {
                                    lockNotAfterUnlockHere: .constant(sample.lockNotAfterUnlockHere),
                                    darkenSilencesSpeakers: .constant(sample.darkenSilencesSpeakers),
                                    systemAudio: sample.systemAudio,
-                                   requirePairingProblem: nil, privacyLock: sample.privacyLock,
+                                   privacyLock: sample.privacyLock,
                                    accessibility: sample.accessibility,
                                    actions: DevicesPane.Actions(), now: previewNow)
                 .formStyle(.grouped)
@@ -500,7 +436,7 @@ enum DebugHooks {
         // General while the macOS firewall blocks Sill's executable (the report's Mac), and the line alone
         // in each verdict that shows one (FirewallRule).
         for (name, appearance) in appearances {
-            render(SettingsPane(tab: .general, model: model, previewUpdates: neverChecked, previewClipboardAccess: .allowed,
+            render(SettingsPane(tab: .general, model: model, previewClipboardAccess: .allowed,
                                 previewFirewall: firewallSamples[0].verdict)
                     .background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance, to: out.appendingPathComponent("pane-general-firewall-\(name).png"))
@@ -567,41 +503,10 @@ enum DebugHooks {
                 .formStyle(.grouped).frame(width: 520).background(Color(nsColor: .windowBackgroundColor)),
                    appearance: appearance, to: out.appendingPathComponent("pane-files-folder-refused-\(name).png"))
         }
-        for sample in updatePaneSamples() {
-            let section = Form { UpdatesSection(pane: sample.pane, automatic: .constant(sample.automatic)) }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-updates-\(sample.name)-\(name).png"))
-            }
-        }
-        // Update Now's states, as a build with an update key draws them (this branch's builds have none).
-        let offered = updatePaneSamples().first { $0.name == "available" }!.pane
-        for sample in updateNowSamples() {
-            // "auto-updated" runs the version it updated to, and "nightly-running-off" a nightly newer than any
-            // release: the check's line is the up-to-date one.
-            let checkPane = ["auto-updated", "nightly-running-off"].contains(sample.name)
-                ? updatePaneSamples().first { $0.name == "uptodate" }!.pane : offered
-            let section = Form { UpdatesSection(pane: checkPane, install: sample.install, installAvailable: true, automatic: .constant(sample.checkOn),
-                                                autoSwitch: sample.autoSwitch, autoUpdate: .constant(sample.autoOn),
-                                                nightlySwitch: sample.nightlySwitch, nightly: .constant(sample.nightlyOn)) }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-update-now-\(sample.name)-\(name).png"))
-            }
-            // Larger text: SwiftUI on macOS has no Dynamic Type for a Settings form (dynamicTypeSize renders the
-            // same, byte for byte), so the section's own text is set at 17 points instead of 13, to see every row
-            // wrap rather than cut off at the pane's width.
-            render(section.font(.system(size: 17)), appearance: .aqua,
-                   to: out.appendingPathComponent("pane-update-now-\(sample.name)-light-larger.png"))
-        }
         for sample in remotePaneSamples() {
             let pane = RemoteAccessPane(status: sample.status, remoteAccess: .constant(sample.status.remoteAccess),
-                                        internetAccess: .constant(sample.status.internetAccess), port: 7455,
-                                        addressName: sample.status.addressName, actions: RemoteAccessPane.Actions())
+                                        port: 7455,
+                                        actions: RemoteAccessPane.Actions())
                 .formStyle(.grouped)
                 .frame(width: 520)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -651,27 +556,6 @@ enum DebugHooks {
             for (name, appearance) in appearances {
                 render(StatusCard(presentation: p).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: out.appendingPathComponent("card-\(sample.name)-\(name).png"))
-            }
-        }
-        // A newer release found (0.4 against 0.3): the idle menu with its item; the glyph stays.
-        if let idle = samples().first(where: { $0.name == "idle" }) {
-            let p = StatusText.present(snapshot: idle.snapshot, permissions: idle.permissions, startupError: nil, hasCoordinator: true)
-            let entries = MenuBuilder.entries(presentation: p, config: model.settings.config, login: login, permissions: idle.permissions,
-                                              update: (offer: previewOffer, running: SillVersion("0.3.0")!))
-            menuText += "=== update-available (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
-            menuText += MenuBuilder.dump(entries, card: p) + "\n"
-            // With Update Now (a build with an update key): the item opens Settings, and says an update's step.
-            let installStates: [(String, MenuBuilder.UpdateMenuState)] = [
-                ("update-now-available", MenuBuilder.UpdateMenuState(phase: .idle, available: true)),
-                ("update-now-refused", MenuBuilder.UpdateMenuState(phase: .idle, available: true, refusal: .notWritable("/Applications"))),
-                ("update-now-downloading", MenuBuilder.UpdateMenuState(phase: .downloading(received: 2_400_000, total: 5_920_002), available: true)),
-                ("update-now-waiting", MenuBuilder.UpdateMenuState(phase: .waiting, available: true)),
-            ]
-            for (label, install) in installStates {
-                let entries = MenuBuilder.entries(presentation: p, config: model.settings.config, login: login, permissions: idle.permissions,
-                                                  update: (offer: previewOffer, running: SillVersion("0.3.0")!), install: install)
-                menuText += "=== \(label) (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
-                menuText += MenuBuilder.dump(entries, card: p) + "\n"
             }
         }
         try? menuText.write(to: out.appendingPathComponent("menu.txt"), atomically: true, encoding: .utf8)
@@ -1050,162 +934,6 @@ enum DebugHooks {
     }
 }
 
-// MARK: Update check previews
-
-extension DebugHooks {
-    /// Sill 0.4, found by a check, against a running 0.3.
-    static let previewOffer = UpdatePolicy.Offer(version: SillVersion("0.4.0")!, tag: "v0.4.0",
-                                                 url: URL(string: "https://github.com/Saffsanity/sill/releases/tag/v0.4.0")!)
-
-    struct UpdatePaneSample {
-        var name: String
-        var pane: UpdatePolicy.Pane
-        var automatic = true
-    }
-
-    /// pane-updates-{never,last,checking,uptodate,available,norelease,limited,offline,noversion,
-    /// testpattern}: the section in each state, at the previews' clock (`previewNow`).
-    static func updatePaneSamples() -> [UpdatePaneSample] {
-        func pane(checking: Bool = false, result: UpdatePolicy.Outcome? = nil, offer: UpdatePolicy.Offer? = nil,
-                  lastCheck: Date? = nil, hasVersion: Bool = true, testPatternOnly: Bool = false) -> UpdatePolicy.Pane {
-            UpdatePolicy.pane(checking: checking, result: result, resultID: result == nil ? 0 : 1, offer: offer, lastCheck: lastCheck,
-                              hasVersion: hasVersion, testPatternOnly: testPatternOnly,
-                              time: UpdateChecker.time, date: UpdateChecker.date)
-        }
-        let lastCheck = previewNow.addingTimeInterval(-3 * 3600)
-        return [
-            UpdatePaneSample(name: "never", pane: pane()),
-            UpdatePaneSample(name: "last", pane: pane(lastCheck: lastCheck)),
-            UpdatePaneSample(name: "checking", pane: pane(checking: true, lastCheck: lastCheck)),
-            UpdatePaneSample(name: "uptodate", pane: pane(result: .upToDate(tag: "v0.3.0"), lastCheck: previewNow)),
-            UpdatePaneSample(name: "available", pane: pane(offer: previewOffer, lastCheck: lastCheck)),
-            UpdatePaneSample(name: "norelease", pane: pane(result: .noRelease, lastCheck: previewNow)),
-            UpdatePaneSample(name: "limited", pane: pane(result: .limited(status: 403, reset: previewNow.addingTimeInterval(42 * 60)), lastCheck: previewNow)),
-            UpdatePaneSample(name: "offline", pane: pane(result: .noConnection(code: -1009, description: "The Internet connection appears to be offline."),
-                                                         lastCheck: lastCheck), automatic: false),
-            UpdatePaneSample(name: "noversion", pane: pane(hasVersion: false)),
-            UpdatePaneSample(name: "testpattern", pane: pane(testPatternOnly: true)),
-        ]
-    }
-
-    struct UpdateNowSample {
-        var name: String
-        var install: UpdateInstallPolicy.Pane
-        /// Automatically update Sill's switch, as the section draws it.
-        var autoSwitch = UpdateAutoPolicy.Switch(shown: true, enabled: true)
-        var autoOn = false
-        /// The daily check's switch.
-        var checkOn = true
-        /// "Use nightly builds", as the section draws it (plan §16).
-        var nightlySwitch = UpdateAutoPolicy.Switch()
-        var nightlyOn = false
-    }
-
-    /// pane-update-now-*: the section with Update Now (a build with an update key), Sill 0.4 offered to
-    /// a running 0.3, in each of Update Now's states and refusals (docs/one-click-update-plan.md §4.7).
-    static func updateNowSamples() -> [UpdateNowSample] {
-        typealias P = UpdateInstallPolicy
-        typealias A = UpdateAutoPolicy
-        let v04 = previewOffer.version, now = previewNow
-        func pane(_ phase: P.Phase, mode: P.Mode = .manual, refusal: P.Refusal? = nil, keptAt: String? = nil, offered: SillVersion? = v04,
-                  automatic: P.AutomaticPane = P.AutomaticPane(), offeredBuild: Int? = nil, ownLine: Bool = false, version: SillVersion? = nil) -> P.Pane {
-            P.pane(P.State(phase: phase, mode: mode), offered: version ?? offered, running: SillVersion("0.3.0")!, available: true,
-                   refusal: refusal, keptAt: keptAt, automatic: automatic, offeredBuild: offeredBuild, ownLine: ownLine)
-        }
-        let v062 = SillVersion("0.6.2")!
-        func nightlySwitch(on: Bool) -> UpdateAutoPolicy.Switch {
-            A.nightlySwitch(available: true, keyCompiled: true, canKeep: true, on: on, runningNightly: nil)
-        }
-        // What the automatic update remembers in each sample, and its part of the pane.
-        let on = A.switched(A.Memory(), on: true)
-        func auto(_ m: A.Memory, waitUntil: Date? = nil, running: String = "0.3.0", offered: SillVersion? = v04, build: Int? = nil,
-                  release: (version: SillVersion, tag: String, waitUntil: Date?)? = nil) -> P.AutomaticPane {
-            A.pane(m, offered: offered, offeredTag: build != nil ? "nightly" : offered.map { "v\($0)" }, running: SillVersion(running), waitUntil: waitUntil,
-                   now: now, offeredBuild: build, release: release)
-        }
-        let nightlyOn = A.switchedNightly(on, on: true)
-        let tried = A.began(on, v04, now: now.addingTimeInterval(-26 * 3600))
-        let twice = A.failed(A.began(tried, v04, now: now.addingTimeInterval(-2 * 3600)), v04, why: "the download stopped")
-        let updated = A.updated(on, to: v04, at: now.addingTimeInterval(-2 * 3600))
-        let switchOn = UpdateAutoPolicy.Switch(shown: true, enabled: true)
-        return [
-            UpdateNowSample(name: "available", install: pane(.idle)),
-            UpdateNowSample(name: "refused-folder", install: pane(.idle, refusal: .notWritable("/Applications"))),
-            UpdateNowSample(name: "refused-account", install: pane(.idle, refusal: .otherAccount("Alex Example"))),
-            UpdateNowSample(name: "refused-owner", install: pane(.idle, refusal: .otherOwner("Alex Example"))),
-            UpdateNowSample(name: "refused-translocated", install: pane(.idle, refusal: .translocated)),
-            UpdateNowSample(name: "confirming", install: pane(.confirming(devices: [P.Device(key: "1", name: "iPad (iPad14,1)")]))),
-            UpdateNowSample(name: "fetching", install: pane(.fetching)),
-            UpdateNowSample(name: "downloading", install: pane(.downloading(received: 2_400_000, total: 5_920_002))),
-            UpdateNowSample(name: "downloading-start", install: pane(.downloading(received: 0, total: 0))),
-            UpdateNowSample(name: "checking", install: pane(.checking)),
-            UpdateNowSample(name: "ready", install: pane(.ready(devices: [P.Device(key: "1", name: "iPad (iPad14,1)"), P.Device(key: "2", name: "iPhone (iPhone16,1)")]))),
-            UpdateNowSample(name: "installing", install: pane(.installing)),
-            UpdateNowSample(name: "restarting", install: pane(.restarting)),
-            UpdateNowSample(name: "failed-download", install: pane(.failed(.download("The network connection was lost.")))),
-            // The two checks, named apart: Apple's (Developer ID, notarization) and Sill's update key's.
-            UpdateNowSample(name: "failed-signature", install: pane(.failed(.bundle(.wrongSigner)))),
-            UpdateNowSample(name: "failed-notarized", install: pane(.failed(.bundle(.notNotarized)))),
-            UpdateNowSample(name: "failed-codesignature", install: pane(.failed(.bundle(.invalidSignature(-67061))))),
-            UpdateNowSample(name: "failed-notsigned", install: pane(.failed(.notSigned))),
-            UpdateNowSample(name: "failed-updatekey", install: pane(.failed(.manifest(.badSignature)))),
-            UpdateNowSample(name: "failed-otherkey", install: pane(.failed(.manifest(.unknownKey("1a2b3c4d"))))),
-            UpdateNowSample(name: "failed-mismatch", install: pane(.failed(.manifestMismatch("sha256")))),
-            UpdateNowSample(name: "failed-notthecode", install: pane(.failed(.bundle(.notManifest("code"))))),
-            UpdateNowSample(name: "failed-stopped", install: pane(.failed(.stopped(tag: "v0.4.0")))),
-            UpdateNowSample(name: "failed-stopunreadable", install: pane(.failed(.stopUnreadable(.badSignature)))),
-            UpdateNowSample(name: "failed-didnotstart", install: pane(.failed(.didNotStart("it quit as it started", putBack: true)))),
-            UpdateNowSample(name: "failed-lost", install: pane(.failed(.didNotStart("it quit as it started", putBack: false)),
-                                                               keptAt: "/private/var/folders/xy/T/TemporaryItems/Sill previous copy ab12Cd/Sill.app")),
-            UpdateNowSample(name: "failed-gone", install: pane(.failed(.checkAfterSwap(.invalidSignature(-67054), putBack: false)))),
-            // Automatically update Sill (§15): the switch and every state it adds.
-            UpdateNowSample(name: "auto-off", install: pane(.idle)),
-            UpdateNowSample(name: "auto-on", install: pane(.idle, automatic: auto(on)), autoOn: true),
-            UpdateNowSample(name: "auto-coolingoff", install: pane(.idle, automatic: auto(on, waitUntil: now.addingTimeInterval(30 * 3600))), autoOn: true),
-            UpdateNowSample(name: "auto-downloading", install: pane(.downloading(received: 2_400_000, total: 5_920_002), mode: .automatic, automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-waiting", install: pane(.waiting, mode: .automatic, automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-failed", install: pane(.failed(.download("The network connection was lost.")), mode: .automatic, automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-failed-twice", install: pane(.failed(.hashMismatch), mode: .automatic, automatic: auto(twice)), autoOn: true),
-            UpdateNowSample(name: "auto-notautomatic", install: pane(.failed(.notAutomatic("it was signed more than 120 days ago")), mode: .automatic, automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-restored", install: pane(.failed(.didNotStart("it quit before it had run for long enough", putBack: true)), mode: .automatic, automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-rollback", install: pane(.idle, automatic: auto(A.signedRelease(on, SillVersion("0.5")!))), autoOn: true),
-            UpdateNowSample(name: "auto-stopped", install: pane(.idle, automatic: auto(A.stopped(on, "v0.4.0"))), autoOn: true),
-            UpdateNowSample(name: "auto-updated", install: pane(.idle, offered: nil, automatic: auto(updated, running: "0.4.0", offered: nil)), autoOn: true),
-            UpdateNowSample(name: "auto-checkoff", install: pane(.idle),
-                            autoSwitch: A.switchState(available: true, canKeep: true, checkOn: false, refusal: nil, on: false), checkOn: false),
-            UpdateNowSample(name: "auto-nokeychain", install: pane(.idle),
-                            autoSwitch: A.switchState(available: true, canKeep: false, checkOn: true, refusal: nil, on: false)),
-            UpdateNowSample(name: "auto-refused", install: pane(.idle, refusal: .translocated, automatic: auto(on)),
-                            autoSwitch: A.switchState(available: true, canKeep: true, checkOn: true, refusal: .translocated, on: true), autoOn: true),
-            // The second security pass: Install Now's second look at GitHub (G1), and an item Sill couldn't read (A3).
-            UpdateNowSample(name: "auto-lookingagain", install: pane(.lookingAgain(devices: []), automatic: auto(tried)), autoOn: true),
-            UpdateNowSample(name: "auto-unreadable", install: pane(.idle),
-                            autoSwitch: A.switchState(available: true, canKeep: true, checkOn: true, refusal: nil, on: false, unreadable: true)),
-            // Use nightly builds (plan §16): the switch in a build with a nightly key, on and off, a nightly offered
-            // (with Automatically update Sill on: releases only, and with a release it would install meanwhile),
-            // Update Now downloading one, failed, and this Sill a nightly with the switch off. No sample has a nightly
-            // installing by itself: none can (option 4).
-            UpdateNowSample(name: "nightly-off", install: pane(.idle), nightlySwitch: nightlySwitch(on: false), nightlyOn: false),
-            UpdateNowSample(name: "nightly-offered", install: pane(.idle, offeredBuild: 1471, ownLine: true, version: v062),
-                            nightlySwitch: nightlySwitch(on: true), nightlyOn: true),
-            UpdateNowSample(name: "nightly-auto", install: pane(.idle, automatic: auto(nightlyOn, offered: v062, build: 1471), offeredBuild: 1471, ownLine: true, version: v062),
-                            autoOn: true, nightlySwitch: nightlySwitch(on: true), nightlyOn: true),
-            UpdateNowSample(name: "nightly-auto-release", install: pane(.idle, automatic: auto(nightlyOn, offered: v062, build: 1471,
-                                                                                                release: (version: v04, tag: "v0.4", waitUntil: nil)),
-                                                                        offeredBuild: 1471, ownLine: true, version: v062),
-                            autoOn: true, nightlySwitch: nightlySwitch(on: true), nightlyOn: true),
-            UpdateNowSample(name: "nightly-downloading", install: pane(.downloading(received: 2_400_000, total: 6_210_000),
-                                                                       automatic: auto(nightlyOn, offered: v062, build: 1471), offeredBuild: 1471, version: v062),
-                            autoOn: true, nightlySwitch: nightlySwitch(on: true), nightlyOn: true),
-            UpdateNowSample(name: "nightly-failed-key", install: pane(.failed(.manifest(.badSignature)), offeredBuild: 1471, version: v062),
-                            nightlySwitch: nightlySwitch(on: true), nightlyOn: true),
-            UpdateNowSample(name: "nightly-running-off", install: pane(.idle, offered: nil),
-                            nightlySwitch: A.nightlySwitch(available: true, keyCompiled: true, canKeep: true, on: false, runningNightly: (SillVersion("0.6.3")!, 1520)),
-                            nightlyOn: false),
-        ].map { var s = $0; if s.autoSwitch == switchOn, s.autoOn { s.autoSwitch = A.switchState(available: true, canKeep: true, checkOn: s.checkOn, refusal: nil, on: true) }; return s }
-    }
-}
-
 // MARK: Remote access previews
 
 extension DebugHooks {
@@ -1226,7 +954,6 @@ extension DebugHooks {
     struct DevicesPaneSample {
         var name: String
         var status: RemoteStatus
-        var requirePairing = true
         var showPairingWindowToScreenSharing = false
         var offConsoleView = false
         var lockAfterSession = false
@@ -1307,7 +1034,6 @@ extension DebugHooks {
                                       pairedAt: now.addingTimeInterval(-3_600), method: PairRequest.code)
         return [
             DevicesPaneSample(name: "required", status: RemoteStatus(paired: [ipad, iphone, pro], homeDoor: .pairingRequired)),
-            DevicesPaneSample(name: "off", status: RemoteStatus(paired: [ipad, iphone], homeDoor: .open), requirePairing: false),
             DevicesPaneSample(name: "empty", status: RemoteStatus(homeDoor: .pairingRequired)),
             DevicesPaneSample(name: "screensharing", status: RemoteStatus(homeDoor: .pairingRequired),
                               showPairingWindowToScreenSharing: true),
