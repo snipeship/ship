@@ -834,7 +834,8 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   arm64 and x86_64, each in its own scratch path under `.build/universal`,
   joined with lipo, #62; off by default here, on in the nightlies and, since
   0.6.0, in release.yml's publish job, so releases are universal; `release.sh`'s
-  `check_signature` reads every slice);
+  `check_signature` reads every slice), signed by whoever signed the installed Ship, or not
+  built (`Scripts/signer.sh`, `Tests/checks/signer`);
   `Scripts/release.sh`
   (M6) makes the downloads from it:
   `make-app.sh --release`, `make-dmg.sh --prepare` (the image's tool and

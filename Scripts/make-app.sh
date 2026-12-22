@@ -3,7 +3,7 @@
 # 2026-12-21: its bundle ID, keychain names, environment variables and code still say so on purpose,
 # so permissions and pairings carry over.)
 #
-#   Scripts/make-app.sh                    .build/Ship.app, signed with your Apple Development identity
+#   Scripts/make-app.sh                    .build/Ship.app, signed as the installed Ship is, else with your Apple Development identity
 #   SILL_UNIVERSAL=1 Scripts/make-app.sh   …for Apple silicon and Intel Macs (arm64 and x86_64; #62)
 #   Scripts/make-app.sh --install          …then quit a running Ship (its session ends) and replace /Applications/Ship.app
 #   Scripts/make-app.sh --install --open   …and launch it: Noah's one command after any change
@@ -72,6 +72,26 @@ if [ "$release" = 1 ]; then
 fi
 
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Packaging/Info.plist)"
+
+# Who signs it, settled before anything is built (Scripts/signer.sh): SILL_SIGN_IDENTITY (a name, part of one, or a
+# SHA-1 hash), else the signer of the Ship that is installed, else the first Apple Development identity. By its SHA-1
+# hash: codesign refuses a name that two valid certificates share, as they do after an early renewal until the old one
+# expires. Either of them keeps the grants, because the designated requirement names the leaf certificate's common
+# name, which a renewal keeps.
+source Scripts/signer.sh
+installed="${SILL_INSTALL_DIR:-/Applications}/Ship.app"
+installed_requirement=""
+if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist" 2>/dev/null || true)" = "$bundle_id" ]; then
+    installed_requirement="$(codesign -d -r- "$installed" 2>/dev/null | sed -n 's/^#* *designated => //p' || true)"
+fi
+installed_signer="$(signer_of "$installed_requirement")"
+identity="${SILL_SIGN_IDENTITY:-}"
+if [ -z "$identity" ] && ! identity="$(pick_identity "$(security find-identity -v -p codesigning 2>/dev/null || true)" "$installed_signer")"; then
+    echo "error: the Ship in $(dirname "$installed") is signed by '$installed_signer', and this Mac has no valid certificate of that name." >&2
+    echo "       Another one would cost Ship its permissions. Renew it in Xcode > Settings > Accounts > Manage Certificates," >&2
+    echo "       or name another signer yourself with SILL_SIGN_IDENTITY. Nothing was built." >&2
+    exit 1
+fi
 
 # What is about to happen, before any of it does. Every running Mac copy, by its executable's path: Ship.app, or a
 # Sill.app from before the rename (the iOS Simulator's is flat, so it is none). On stderr, beside the errors.
@@ -185,13 +205,6 @@ JSON
 fi
 cp "$icon_out"/compiled/* "$stage/Contents/Resources/" 2>/dev/null || true
 
-# SILL_SIGN_IDENTITY (a name, part of one, or a SHA-1 hash), else the first Apple Development
-# identity in the keychain, by its SHA-1 hash: codesign refuses a name that two valid
-# certificates share, as they do after an early renewal until the old one expires. Either of them
-# keeps the grants, because the designated requirement names the leaf certificate's common name,
-# which a renewal keeps. (`|| true`: no keychain or no match must fall through to the ad hoc
-# warning below, not end the script under `set -e`.)
-identity="${SILL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: / { print $2; exit }' || true)}"
 if [ -z "$identity" ]; then
     identity="-"
     echo "warning: no Apple Development identity in the keychain; signing ad hoc. Screen Recording and" >&2
@@ -377,6 +390,13 @@ if [ "$install" = 1 ]; then
             echo "error: $dest is not the Mac host (bundle ID '${existing:-unknown}', expected '$bundle_id'); leaving it alone." >&2
             exit 1
         fi
+    fi
+    # And never one that macOS would take for another app: its permissions would be gone. SILL_NEW_SIGNER=1 says that is meant.
+    if [ -n "$installed_requirement" ] && [ "${SILL_NEW_SIGNER:-}" != 1 ] \
+        && ! codesign --verify -R="$installed_requirement" "$app" 2>/dev/null; then
+        echo "error: this build is signed by '${signer:-ad hoc}', the installed Ship by '${installed_signer:-ad hoc}'; macOS would ask for" >&2
+        echo "       every permission again. $dest was not replaced. SILL_NEW_SIGNER=1 replaces it all the same." >&2
+        exit 1
     fi
     # Quit a running Ship.app first, or a Sill.app from before the rename: both would want the same port,
     # keychain items and preferences. SIGTERM goes through HostShutdown, which puts a staged window
