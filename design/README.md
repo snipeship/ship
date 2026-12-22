@@ -1,6 +1,19 @@
 # Design sources
 
-- `AppIcon.svg` — the app icon on the 1024 grid, full square (iOS applies the
+- `Packaging/AppIcon.icon` — Ship's icon since 2026-12-21, the Porthole: both
+  apps' own icon, an Icon Composer document with no flat original beside it. A
+  metal rim, the sun a third under the horizon, its glints on deep water: the
+  scene `iOSClient/SeaScene.swift` draws in the app. Front to back it has three
+  groups on the hull's blue: the rim (glass; its two turned edges are lit from
+  opposite sides, so it reads as metal without bolts), the sun's glints (glass)
+  and the view (sea, sun and sky, flat, so the picture stays clean under the
+  glass). The rim is 430 of the grid's 512 in radius, so the sea still reads
+  at 29 pt. The Dark look is the same view at night, a moon in place of the
+  sun, and the Tinted and Clear looks have greys of their own: both are fills in
+  `icon.json`, over the same pictures. The document has no plain `fill` beside
+  its `fill-specializations`: with one, Icon Composer 27 drew the Dark look on its
+  own black instead of the document's blue.
+- `AppIcon.svg` — Sill's icon, Classic in Settings now, on the 1024 grid, full square (iOS applies the
   squircle), flat: an iMac with an iPad tilted in front, the streamed window
   on the iPad, on a dark gradient. The website's `site/icon.svg` is a copy of
   it, and it stays the flat original.
@@ -8,7 +21,7 @@
   The three-direction exploration and the final board live on the design
   canvas linked from `docs/BRIEF.md`.
 
-- `Packaging/AppIcon.icon` — the same icon as an Icon Composer document, so
+- `Packaging/AppIconClassic.icon` — the same icon as an Icon Composer document, so
   the system draws it in Liquid Glass (2026-11-18, docs/app-icons-plan.md):
   the SVG's background as the document's fill, and its groups as two layer
   groups, front to back: the iPad (the window, the screen and camera, the
@@ -18,10 +31,10 @@
   layers' own fills, and its white rims and drop shadows are left to the
   system (the glass's specular edges and the groups' shadows). The iMac body
   has a lighter fill for the Clear and Tinted looks only, so the iMac reads
-  there. It is Sill for Mac's icon (`Scripts/make-app.sh` compiles it with
+  there. Ship for Mac's icon is the Porthole (`Scripts/make-app.sh` compiles it with
   `actool` into `Assets.car` and a masked `AppIcon.icns` for macOS 14–15; a
-  plain `.icns` shows up on macOS 27 shrunk inside a grey tile) and the iOS
-  app's primary icon. The iOS app has ten alternate icons beside it, each an
+  plain `.icns` shows up on macOS 27 shrunk inside a grey tile), and so is the iOS
+  app's primary icon. The iOS app has eleven alternate icons, this one and ten more, each an
   Icon Composer document in `Packaging/` (Settings › App Icon, in categories;
   docs/app-icons-plan.md). The community's: `AppIconCommunity.icon` and
   `AppIconCommunity2.icon`, grub-basket's two designs from pull request #386

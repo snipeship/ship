@@ -9,7 +9,7 @@ import Darwin
 ///   `@convention(c) () -> Void` as #184 and the one published write-up found it; exported on macOS 27.2.1 (measured
 ///   2026-11-18 with `dyld_info -exports`, and looked up without a call). It returns nothing: whether the Mac locked
 ///   is SessionLock's reading within `PrivacyPolicy.lockConfirm`. Missing, it answers `.unavailable`, said in the
-///   log at each attempt and in Settings › Devices.
+///   log at each attempt and in Settings › Privacy.
 /// - The display sleep: `/usr/bin/pmset displaysleepnow`, which needs no privilege (#275).
 ///
 /// Anything but Sill.app itself (PrivacyPolicy.locksForReal: the CLI, the bare SillMenuBar binary, a test host,

@@ -52,7 +52,7 @@ MUTANTS = [
      "static func rotateRowShown(zoomOnMac: Bool, macTakesPinch: Bool) -> Bool { zoomOnMac }"),
     # The words.
     ("P22 the footnote without the trackpad's sentence", " On a trackpad, it goes where the pointer is.", ""),
-    ("P23 the update line for every Mac", "guard macTakesPinch else { return \"Update Sill on", "guard true else { return \"Update Sill on"),
+    ("P23 the update line for every Mac", "guard macTakesPinch else { return \"Update Ship on", "guard true else { return \"Update Ship on"),
     ("P24 the segment's other name", 'static func zoomOnMacTitle(mac: String) -> String { "Zoom on \\(mac.count <= segmentNameLimit ? mac : "the Mac")" }',
      'static func zoomOnMacTitle(mac: String) -> String { "Zoom App" }'),
     ("P25 Rotate's words without its apps", "in apps that rotate, such as Preview, Photos and Maps.", "in apps."),

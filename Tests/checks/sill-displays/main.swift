@@ -21,16 +21,16 @@ func check(_ ok: Bool, _ what: @autoclosure () -> String) {
 
 let stage = SillDisplayRole.stage, desktop = SillDisplayRole.desktop
 check(SillDisplayRole.allCases == [.stage, .desktop], "two roles, the stage's and the Desktop's: \(SillDisplayRole.allCases)")
-check(stage.name == "Sill" && stage.vendor == 0x5111 && stage.product == 0x0001 && stage.serial == 1,
-      "the stage's display is milestone 3's \"Sill\", vendor 0x5111, product 0x0001, serial 1: \(stage.name) \(stage.vendor) \(stage.product) \(stage.serial)")
-check(desktop.name == "Sill Desktop" && desktop.vendor == 0x5111 && desktop.product == 0x0002 && desktop.serial == 2,
-      "the Desktop's is #200's \"Sill Desktop\", vendor 0x5111, product 0x0002, serial 2: \(desktop.name) \(desktop.vendor) \(desktop.product) \(desktop.serial)")
+check(stage.name == "Ship" && stage.vendor == 0x5111 && stage.product == 0x0001 && stage.serial == 1,
+      "the stage's display is milestone 3's \"Ship\", vendor 0x5111, product 0x0001, serial 1: \(stage.name) \(stage.vendor) \(stage.product) \(stage.serial)")
+check(desktop.name == "Ship Desktop" && desktop.vendor == 0x5111 && desktop.product == 0x0002 && desktop.serial == 2,
+      "the Desktop's is #200's \"Ship Desktop\", vendor 0x5111, product 0x0002, serial 2: \(desktop.name) \(desktop.vendor) \(desktop.product) \(desktop.serial)")
 check(stage.vendor == DesktopDisplays.sillVendor && stage.product == DesktopDisplays.stageProduct
       && desktop.product == DesktopDisplays.desktopProduct, "the roles take DesktopDisplays' numbers")
 // What the Desktop's stops make of each (DesktopDisplays.role): the stage's display is never a stop, the Desktop's is Sill's.
 check(DesktopDisplays.role(vendor: stage.vendor, product: stage.product, madeByStage: false) == .stage, "the stage's display reads as the stage's")
 check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, madeByStage: false) == .sillDesktop,
-      "the Desktop's display reads as Sill's Desktop display")
+      "the Desktop's display reads as Ship's Desktop display")
 check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, madeByStage: true) == .sillDesktop,
       "the Desktop's display is never taken for the stage's, even at an ID the stage once had")
 check(Set(SillDisplayRole.allCases.map { "\($0.vendor)/\($0.product)/\($0.serial)" }).count == 2, "no two roles share an identity")
@@ -165,7 +165,7 @@ if let quit = coordinator.range(of: "package func shutdownForExit() {") {
     let release = body.range(of: "stage.release()"), all = body.range(of: "displays.removeAll()")
     let out = body.range(of: "if desktopLife.role == .virtualDesktop { _ = moveVirtualDesktopWindowsOut(waitsForFullScreen: false) }")
     check(release != nil && all != nil && release!.lowerBound < all!.lowerBound,
-          "Quit sends the stage's window home and removes its display, then every display Sill made")
+          "Quit sends the stage's window home and removes its display, then every display Ship made")
     check(out != nil && all != nil && out!.lowerBound < all!.lowerBound,
           "Quit moves the Virtual Desktop's windows to the main display before its display goes, and waits for no full screen")
 } else { check(false, "shutdownForExit not found") }
@@ -190,7 +190,7 @@ check(coordinator.contains("displays.watchReconfiguration { [weak self] in\n    
                            + "            self.darken.displaysReconfigured()\n"),
       "the coordinator hands each change to the darkening first")
 check(privacyScreen.contains("    func displaysReconfigured() {\n        displays?.reconfigured()\n    }\n"),
-      "and the darkening to Sill.app's display watch")
+      "and the darkening to Ship.app's display watch")
 
 print("sill-displays: \(checks) checks, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

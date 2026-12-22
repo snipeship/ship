@@ -615,7 +615,7 @@ enum HeadlessDesktopPolicy {
     /// another user has the screen from would join that user's displays; the off-console view of #340 lets the
     /// Desktop stream off console, and makes no virtual display there for that reason. `guardHolds`: Sill stopped while
     /// making a display two runs in a row (DisplayMakeGuard, #380), and makes none by itself until Try Again.
-    /// `switchOn`: the Mac's user has it on (HostConfig.headlessDisplay: Settings › Virtual Display's "A Mac with no
+    /// `switchOn`: the Mac's user has it on (HostConfig.headlessDisplay: Settings › Streaming's "A Mac with no
     /// screen", on by default; the CLI's --no-headless-display turns it off), so a Mac whose user turned it off, after
     /// #380's stops or with a monitor that #333's display changes turn off, gets none.
     static func needsVirtualDesktop(
@@ -635,11 +635,11 @@ enum HeadlessDesktopPolicy {
 
     /// No real screen, a device, and only the person's switch keeps Sill's display from being made: once a run until
     /// the switch is turned on again.
-    static let switchedOffLine = "Headless display: no real screen, but Sill's display for a Mac with no screen is turned off; none made."
+    static let switchedOffLine = "Headless display: no real screen, but Ship's display for a Mac with no screen is turned off; none made."
 
-    /// Its switch turned off (Settings › Virtual Display, Sill.app's alone at run time) while Sill's display exists: it
+    /// Its switch turned off (Settings › Streaming, Sill.app's alone at run time) while Sill's display exists: it
     /// goes at once, and the Desktop starts again on what macOS shows.
-    static let switchedOffRemovedLine = "Headless display: turned off in Settings; removed Sill's display."
+    static let switchedOffRemovedLine = "Headless display: turned off in Settings; removed Ship's display."
 
     /// Whether the Desktop needs Sill's display: no real display, as `realDisplays` counts them (macOS's stand-in
     /// and Sill's own are none). When it is made, and when it goes, is `Watch`'s.
@@ -805,8 +805,8 @@ enum HeadlessDesktopPolicy {
     /// The file the variable names, and the one line it prints at start (nil when it is not set).
     static func testHeadless(environment: [String: String], testHost: Bool) -> (path: String?, line: String?) {
         guard let value = environment[testHeadlessVariable], !value.isEmpty else { return (nil, nil) }
-        guard testHost else { return (nil, "\(testHeadlessVariable) ignored: only a --synthetic test host takes it, never Sill.app.") }
-        return (value, "Test displays: this host's displays are what \(value) lists, read at each look; Sill's display is never made or removed here, only said.")
+        guard testHost else { return (nil, "\(testHeadlessVariable) ignored: only a --synthetic test host takes it, never Ship.app.") }
+        return (value, "Test displays: this host's displays are what \(value) lists, read at each look; Ship's display is never made or removed here, only said.")
     }
 
     /// The file's list: one display a line, `real` (a screen that works), `real asleep` (online, not active), `standin`

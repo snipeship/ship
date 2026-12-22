@@ -19,11 +19,13 @@ final class AppModel {
     /// The coordinator could not be created (the listener refused its parameters). Shown in the
     /// menu; the app keeps running so the user can read it and quit.
     private(set) var startupError: String?
-    /// What the status item, its card and the menu show.
+    /// What the status item and its menu show.
     private(set) var presentation: StatusPresentation
     /// The Settings tab on screen, nil while Settings is closed: the panes that poll run only
     /// while theirs is visible.
     var visibleSettingsTab: SettingsTab?
+    /// The welcome window is on screen: it reads the permissions again only while it is.
+    var welcomeVisible = false
     /// What this process is, read once at launch: its signing identifier as the kernel holds it, how
     /// it is signed, its bundle's identifier and folder (AppIdentity).
     nonisolated static let launchIdentity = AppIdentity.Facts.current()
@@ -41,6 +43,7 @@ final class AppModel {
     @ObservationIgnored var onPresentation: ((StatusPresentation) -> Void)?
     @ObservationIgnored var showSettings: ((SettingsTab?) -> Void)?
     @ObservationIgnored var showLog: (() -> Void)?
+    @ObservationIgnored var showWelcome: (() -> Void)?
     /// Shows the pairing window with this offer (or brings it forward with the same code).
     @ObservationIgnored var showPairing: ((RemoteAccess.PairingOffer) -> Void)?
     /// The pairing window, if it shows a code, brought forward and key; false when it shows none.
@@ -60,8 +63,9 @@ final class AppModel {
     @ObservationIgnored private var presentationExpiry: Task<Void, Never>?
     @ObservationIgnored private var presentationExpiryAt: Date?
 
-    init() {
-        let settings = HostSettings()
+    /// `given`: none for the app's own; the previews give one that saves nothing (DebugHooks).
+    init(settings given: HostSettings? = nil) {
+        let settings = given ?? HostSettings()
         self.settings = settings
         permissions = PermissionsModel(settings: settings)
         presentation = StatusText.present(snapshot: HostStatusSnapshot(),
@@ -112,13 +116,13 @@ final class AppModel {
                 }
                 await c.start(preselect: nil, promptForPermissions: false)
                 Stats.shared.startPrinting()
-                print("Sill \(Self.version) (\(Self.build)) running from \(Bundle.main.bundlePath); log file \(HostLog.shared.fileURL?.path ?? "none")")
+                print("Ship \(Self.version) (\(Self.build)) running from \(Bundle.main.bundlePath); log file \(HostLog.shared.fileURL?.path ?? "none")")
                 // Off by default, and worth seeing in a log someone sends (issue #108).
                 if settings.showPairingWindowToScreenSharing { print(PairingWindowSharing.line(on: true)) }
                 onboardIfNeeded()
             } catch {
                 startupError = "\(error)"
-                print("Sill couldn’t start: \(error)")
+                print("Ship couldn’t start: \(error)")
             }
         }
     }
@@ -158,7 +162,7 @@ final class AppModel {
         let choice = IdentityStorePlan.choose(bundled: Self.bundled, synthetic: synthetic,
                                               entitledAccessGroup: Self.entitledKeychainAccessGroup(), testRemoteDir: dir)
         if dir != nil, case .testDirectory = choice {} else if dir != nil {
-            print("SILL_TEST_REMOTE_DIR ignored: only a test host takes it (one that does not advertise and is not Sill.app itself).")
+            print("SILL_TEST_REMOTE_DIR ignored: only a test host takes it (one that does not advertise and is not Ship.app itself).")
         }
         switch choice {
         case .dataProtection(let group):
@@ -198,10 +202,10 @@ final class AppModel {
     /// The host's remote access, once the coordinator is up.
     var remote: RemoteAccess? { coordinator?.remote }
 
-    /// Pair iPhone or iPad… (the menu, the panes, -SillPairAfter): opens a pairing window, or
+    /// Pair a Device… (the menu, Settings › Devices, the welcome window, -SillPairAfter): opens a pairing window, or
     /// brings the open one forward with its code (one a device opened becomes the remote door's too).
     func pairDevice() {
-        guard presentation.canPair else { showSettings?(.remoteAccess); return }
+        guard presentation.canPair else { showSettings?(.devices); return }
         // A window up already comes forward at once; the offer made again (with addresses, when a
         // device opened it) follows once the remote door's port and addresses are known.
         _ = bringPairingForward?()
@@ -275,8 +279,7 @@ final class AppModel {
         StatusText.present(snapshot: coordinator?.status.snapshot ?? HostStatusSnapshot(),
                            permissions: PermissionState(screenRecording: permissions.screenRecording,
                                                         accessibility: permissions.accessibility),
-                           startupError: startupError, hasCoordinator: coordinator != nil, now: Date(),
-                           virtualDesktopOn: settings.config.virtualDesktop)
+                           startupError: startupError, hasCoordinator: coordinator != nil, now: Date())
     }
 
     /// The older-device item ends 10 minutes after the connection it tells of, when nothing else
@@ -303,14 +306,14 @@ final class AppModel {
             presentation = next
             onPresentation?(next)
         }
-        // One line per change of header or explanation; tests grep for "Status:".
-        let line = next.subtitle.map { "\(next.header) — \($0)" } ?? next.header
+        // One line per change of the menu's first line; tests grep for "Status:".
+        let line = next.state.detail.map { "\(next.state.title) — \($0)" } ?? next.state.title
         if line != loggedStatus {
             loggedStatus = line
             print("Status: \(line)")
         }
         let snapshot = coordinator?.status.snapshot
-        // The devices that said their screen, kept for the Virtual Desktop's custom sizes (Settings › Displays, part B).
+        // The devices that said their screen, kept for the Virtual Desktop's custom sizes (Settings › Streaming, part B).
         settings.rememberDevices(snapshot?.virtualDesktop.devices ?? [])
         holdAppNapOff(devices: snapshot?.devices.count ?? 0, remote: snapshot?.remoteDeviceCount ?? 0,
                       files: snapshot?.fileTransfers ?? 0, lockWait: (snapshot?.privacyLock.pending ?? false) || (snapshot?.privacyDark ?? false))
@@ -347,26 +350,30 @@ final class AppModel {
         switch want {
         case .remote:
             napActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
-                                                                reason: "Sill is serving a device connected from away")
+                                                                reason: "Ship is serving a device connected from away")
         case .files:
             napActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
-                                                                reason: "Sill is taking a device's files")
+                                                                reason: "Ship is taking a device's files")
         case .connected:
             napActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-                                                                reason: "Sill is serving a connected device")
+                                                                reason: "Ship is serving a connected device")
         case .lockWait:
             napActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
-                                                                reason: "Sill locks this Mac, or lights its screen, shortly after the last device left")
+                                                                reason: "Ship locks this Mac, or lights its screen, shortly after the last device left")
         case .none:
             break
         }
     }
 
-    /// First launch, or any launch until the user closes Settings on it: when a permission is
-    /// missing, Settings opens on Permissions. The test pattern needs none.
+    /// What opens by itself at launch: the welcome window, Settings › Privacy, or nothing (WelcomeRule).
     private func onboardIfNeeded() {
         permissions.refresh()
-        guard !synthetic, !permissions.allGranted, !settings.permissionsOnboardingDismissed else { return }
-        showSettings?(.permissions)
+        let paired = coordinator?.status.snapshot.remote?.paired.isEmpty == false
+        switch WelcomeRule.opens(synthetic: synthetic, seen: settings.welcomeSeen, dismissed: settings.permissionsOnboardingDismissed,
+                                 permissions: permissions.allGranted, paired: paired) {
+        case .nothing: break
+        case .welcome: showWelcome?()
+        case .privacy: showSettings?(.privacy)
+        }
     }
 }

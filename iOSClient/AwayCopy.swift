@@ -11,60 +11,51 @@ import StreamProtocol
 /// connection (`away` and `link` in its kind 16), never a pending pick. Pure (Foundation and
 /// StreamProtocol's HostSettings.swift), checked with swiftc (Tests/checks/away-copy).
 enum AwayCopy {
-    /// "Low · Standard", from the Mac's word.
+    /// A quality with its resolution, in a sentence: "Low and Standard", "12 Mbps and Retina".
     static func title(_ bitrate: Int, _ captureScale: Double) -> String {
-        QualityPreset.shortTitle(bitrate: bitrate, captureScale: captureScale)
+        "\(QualityPreset.name(forBitrate: bitrate)) and \(captureScale >= 1.5 ? "Retina" : "Standard")"
     }
 
-    /// The same for VoiceOver: "Low, Standard", "12 megabits per second, Retina".
+    /// The same for VoiceOver: "Low and Standard", "12 megabits per second and Retina".
     static func spoken(_ bitrate: Int, _ captureScale: Double) -> String {
-        let name = QualityPreset(rawValue: bitrate)?.name ?? "\(QualityPreset.mbps(bitrate)) megabits per second"
-        return "\(name), \(captureScale >= 1.5 ? "Retina" : "Standard")"
+        "\(spokenName(bitrate)) and \(captureScale >= 1.5 ? "Retina" : "Standard")"
+    }
+    private static func spokenName(_ bitrate: Int) -> String {
+        QualityPreset(rawValue: bitrate)?.name ?? "\(QualityPreset.mbps(bitrate)) megabits per second"
     }
 
-    /// A title kept whole on its line ("Low · Standard", "12 Mbps · Retina"): no-break spaces.
-    static func whole(_ text: String) -> String {
-        text.replacingOccurrences(of: " ", with: "\u{00A0}")
+    /// A quality with its rate, as Settings' row and its menu show it: "Balanced, 15 Mbps"; "Custom, 12 Mbps" for a
+    /// rate set by hand on the Mac.
+    static func quality(_ bitrate: Int) -> String {
+        "\(QualityPreset(rawValue: bitrate)?.name ?? "Custom"), \(QualityPreset.mbps(bitrate))\u{00A0}Mbps"
     }
 
-    // MARK: The panel's header
+    // MARK: How the connection answers
 
-    /// The header's line under the route line, while the Mac counts this connection as away:
-    /// "Away: Low · Standard" while the away quality runs, "Home quality: Pro · Retina (a device at
-    /// home is connected)" while it does not; and what VoiceOver adds to the header for it. Nil at
-    /// home, and from a Mac that sends no `away` (an older one, SillHost without --remote or --pairing).
-    static func headerLine(_ away: AwayQuality?) -> (text: String, spoken: String)? {
-        guard let a = away, a.thisConnectionAway else { return nil }
-        if a.awayRunning {
-            return ("Away: \(whole(title(a.awayBitrate, a.awayCaptureScale)))",
-                    ", away quality, \(spoken(a.awayBitrate, a.awayCaptureScale))")
-        }
-        return ("Home quality: \(whole(title(a.homeBitrate, a.homeCaptureScale))) (a device at home is connected)",
-                ", home quality, \(spoken(a.homeBitrate, a.homeCaptureScale)), because a device at home is connected")
+    /// The round trip in a word and a number: "Quick, 12 ms", "Good, 48 ms", "Slow, 180 ms"; "Measuring…" for a second
+    /// without an answer. Quick is under what a hand on a trackpad notices, slow is where typing starts to trail.
+    static func response(ms: Int?) -> String {
+        guard let ms else { return "Measuring…" }
+        return "\(ms < 35 ? "Quick" : ms < 100 ? "Good" : "Slow"), \(ms)\u{00A0}ms"
     }
 
-    // MARK: The panel's footnote
+    // MARK: Under Quality and Resolution
 
-    /// Under the stream rows' footer, one of three: away and running; away while a device at home is
-    /// connected; at home, from a Mac that sent `away` and whose kind 18 says Remote Access is on. The
-    /// qualities kept whole, as in the header, so a wrap never starts a line with "· Standard".
-    static func footnote(_ away: AwayQuality?, mac: String, remoteAccessOn: Bool) -> String? {
-        guard let a = away else { return nil }
-        let home = whole(title(a.homeBitrate, a.homeCaptureScale))
-        if a.thisConnectionAway, a.awayRunning {
-            return "Away from home, \(mac) streams at what you choose here and keeps it for next time. At home it goes back to \(home)."
-        }
-        if a.thisConnectionAway {
-            return "A device at home is connected, so \(mac) streams at its home quality, \(home). What you choose here applies once every device is away."
-        }
-        guard remoteAccessOn else { return nil }
-        return "Away from home, \(mac) streams at \(whole(title(a.awayBitrate, a.awayCaptureScale)))."
+    /// One line, only when the Mac keeps another quality for devices at home than for those away from it: the two
+    /// choices then set the one this connection has, which a person would not guess. Nil while one pair drives both, and
+    /// from a Mac that says nothing of it.
+    static func footnote(_ away: AwayQuality?, mac: String) -> String? {
+        guard let a = away, a.homeBitrate != a.awayBitrate || a.homeCaptureScale != a.awayCaptureScale else { return nil }
+        let home = title(a.homeBitrate, a.homeCaptureScale)
+        if !a.thisConnectionAway { return "On the road, \(mac) uses \(title(a.awayBitrate, a.awayCaptureScale))." }
+        return a.awayRunning ? "These are for the road. At home, \(mac) uses \(home)."
+            : "A device at home is connected, so \(mac) uses \(home) until it leaves."
     }
 
     // MARK: The link
 
-    /// A suggestion as the device names it: "Low · Standard" when it changes the resolution, else the
-    /// preset's name alone ("Balanced"); and spoken ("Low, Standard", "Balanced").
+    /// A suggestion as the device names it: "Low and Standard" when it changes the resolution, else the
+    /// preset's name alone ("Balanced"); and spoken ("Low and Standard", "Balanced").
     static func suggestion(_ link: LinkReport) -> (title: String, spoken: String, change: HostSettingsChange)? {
         guard let bitrate = link.suggestedBitrate else { return nil }
         let change = HostSettingsChange(bitrate: bitrate, captureScale: link.suggestedCaptureScale)
@@ -72,7 +63,7 @@ enum AwayCopy {
             return (title(bitrate, scale), spoken(bitrate, scale), change)
         }
         let name = QualityPreset.name(forBitrate: bitrate)
-        return (name, QualityPreset(rawValue: bitrate)?.name ?? "\(QualityPreset.mbps(bitrate)) megabits per second", change)
+        return (name, spokenName(bitrate), change)
     }
 
     /// The callout while the link is behind, and its button. First match wins: away while a device at
@@ -82,7 +73,7 @@ enum AwayCopy {
     /// back, when it is no longer true.
     struct Callout: Equatable {
         let text: String
-        /// "Use Low · Standard", spoken "Use Low, Standard", and the change it sends; nil for none.
+        /// "Use Low and Standard", its spoken form, and the change it sends; nil for none.
         let button: Button?
         struct Button: Equatable {
             let title: String
@@ -95,13 +86,13 @@ enum AwayCopy {
         guard let link, link.isBehind else { return nil }
         let quality = QualityPreset.name(forBitrate: link.bitrate)
         if let a = away, a.thisConnectionAway, !a.awayRunning {
-            return Callout(text: "The link can’t carry \(quality), which \(mac) keeps while a device at home is connected.", button: nil)
+            return Callout(text: "This connection can’t carry \(quality), which \(mac) keeps while a device at home is connected.", button: nil)
         }
         if let s = suggestion(link) {
-            return Callout(text: "The link can’t carry \(quality). \(whole(s.title)) is recommended.",
-                           button: Callout.Button(title: "Use \(whole(s.title))", spoken: "Use \(s.spoken)", change: s.change))
+            return Callout(text: "This connection can’t carry \(quality).",
+                           button: Callout.Button(title: "Use \(s.title)", spoken: "Use \(s.spoken)", change: s.change))
         }
-        return Callout(text: "The link to \(mac) is too slow for a steady picture, even at Low.", button: nil)
+        return Callout(text: "This connection is too slow for a steady picture, even at Low.", button: nil)
     }
 
     /// The old slow-link callout (the round trip over 250 ms away from home) shows only for a Mac that

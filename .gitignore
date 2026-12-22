@@ -21,3 +21,7 @@ design/reel/
 
 # Python's bytecode caches (Tests/checks/module.py, which its checks' mutants.py import).
 __pycache__/
+
+# Tailscale's library for the iOS app, built by Scripts/build-tailscale.sh.
+Tailscale/build/
+Tailscale/build.new/

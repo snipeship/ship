@@ -247,7 +247,7 @@ extension StreamClient {
     /// comes back. With Picture in Picture showing, Sill runs and the transfer goes on. Either direction's.
     private func beginFilesBackgroundTask() {
         guard filesBackgroundTask == .invalid else { return }
-        filesBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Sill files") { [weak self] in
+        filesBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Ship files") { [weak self] in
             guard let self else { return }
             self.deviceFiles.stop(.background, tellPeer: true)
             self.endFilesBackgroundTask()
@@ -309,7 +309,7 @@ extension StreamClient {
         filesSharedExpiry = work
         DispatchQueue.main.asyncAfter(deadline: .now() + FilesShared.wait, execute: work)
         #if DEBUG
-        print("files: a file shared into Sill (\(source.ownCopy ? "Sill's own copy" : "in place")); the session offers \(filesOffering)")
+        print("files: a file shared into Ship (\(source.ownCopy ? "Ship's own copy" : "in place")); the session offers \(filesOffering)")
         #endif
     }
 

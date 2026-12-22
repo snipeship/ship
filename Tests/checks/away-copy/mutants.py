@@ -8,9 +8,14 @@ os.makedirs(OUT, exist_ok=True)
 SRC = os.path.join(ROOT, "iOSClient/AwayCopy.swift")
 orig = open(SRC).read()
 MUTANTS = {
-    "AC1 the header line at home too": [("guard let a = away, a.thisConnectionAway else { return nil }\n        if a.awayRunning {", "guard let a = away else { return nil }\n        if a.awayRunning {")],
-    "AC2 running and not swapped": [("        if a.awayRunning {\n            return (\"Away: ", "        if !a.awayRunning {\n            return (\"Away: ")],
-    "AC3 the at-home footnote whatever Remote Access says": [("        guard remoteAccessOn else { return nil }\n", "")],
+    "AC1 the footnote though one pair drives both": [(", a.homeBitrate != a.awayBitrate || a.homeCaptureScale != a.awayCaptureScale else", " else")],
+    "AC2 a different resolution not said": [("a.homeBitrate != a.awayBitrate || a.homeCaptureScale != a.awayCaptureScale else", "a.homeBitrate != a.awayBitrate else")],
+    "AC3 the running footnote names the road's quality as home's": [("let home = title(a.homeBitrate, a.homeCaptureScale)", "let home = title(a.awayBitrate, a.awayCaptureScale)")],
+    "AC13 at home the footnote names home's own": [("uses \\(title(a.awayBitrate, a.awayCaptureScale)).", "uses \\(home).")],
+    "AC14 a rate set by hand without a name": [('?? "Custom"', '?? ""')],
+    "AC15 35 ms still quick": [("ms < 35", "ms <= 35")],
+    "AC16 100 ms still good": [("ms < 100", "ms <= 100")],
+    "AC18 the rate that may leave its unit": [("QualityPreset.mbps(bitrate))\\u{00A0}Mbps", "QualityPreset.mbps(bitrate)) Mbps")],
     "AC4 the suggestion before the home quality's callout": [("        if let a = away, a.thisConnectionAway, !a.awayRunning {\n            return Callout(", "        if let a = away, a.thisConnectionAway, !a.awayRunning, link.suggestedBitrate == nil {\n            return Callout(")],
     "AC5 stalled shown": [("        guard let link, link.isBehind else { return nil }", "        guard let link else { return nil }")],
     "AC6 the button drops the resolution": [("let change = HostSettingsChange(bitrate: bitrate, captureScale: link.suggestedCaptureScale)", "let change = HostSettingsChange(bitrate: bitrate)")],
@@ -20,10 +25,6 @@ MUTANTS = {
     "AC10 announced on every update": [("guard visible, !announced, let t = text else { return nil }", "guard visible, let t = text else { return nil }")],
     "AC11 a flip back does not restart the linger": [("            text = report\n            clearedAt = nil\n", "            text = report\n")],
     "AC12 shown and announced while something is open": [("visible = text != nil && allowed", "visible = text != nil")],
-    "AC13 the reason left out of the spoken home line": [(", because a device at home is connected\")", "\")")],
-    "AC14 the running footnote names the away quality as home": [("let home = whole(title(a.homeBitrate, a.homeCaptureScale))", "let home = whole(title(a.awayBitrate, a.awayCaptureScale))")],
-    "AC16 the footnote's qualities that may wrap": [("let home = whole(title(a.homeBitrate, a.homeCaptureScale))", "let home = title(a.homeBitrate, a.homeCaptureScale)")],
-    "AC15 titles that may wrap": [('text.replacingOccurrences(of: " ", with: "\\u{00A0}")', "text")],
     # The review of 2026-09-27: the linger is for a line on screen only.
     "AC17 a line off screen lingers (Done after the callout's button brings the cleared line up)": [("if now >= since + Self.linger || !allowed {", "if now >= since + Self.linger {")],
 }

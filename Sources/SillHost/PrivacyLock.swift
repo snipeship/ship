@@ -5,7 +5,7 @@ import StreamProtocol
 /// Lock this Mac when the last device leaves (PrivacyPolicy; docs/privacy-mode-plan.md, part 1): the main actor's
 /// side. It owns the rule's state and carries out what it says: the lock and the display sleep through ScreenLocker
 /// (a dry run anywhere but in Sill.app itself: PrivacyPolicy.locksForReal), SessionLock's looks while a lock is
-/// confirmed, the log's lines, and the status Settings › Devices and the App Nap hold read.
+/// confirmed, the log's lines, and the status Settings › Privacy and the App Nap hold read.
 ///
 /// Its inputs, all on the main actor: the server's count of registered sessions (`sessions`, from the coordinator's
 /// `onClientCountChanged`), each session's route as it registers (`joined`, from `onClientConnected`, which the server
@@ -105,7 +105,7 @@ final class PrivacyLock {
         run(state.quit())
     }
 
-    /// Settings › Devices opened: whether this Mac has a display to type its password at, again (a monitor plugged
+    /// Settings › Privacy opened: whether this Mac has a display to type its password at, again (a monitor plugged
     /// in or out since), for its warning.
     func lookAtDisplays() {
         guard state.on else { return }
@@ -120,7 +120,7 @@ final class PrivacyLock {
             case .line(let line):
                 print(line)
             case .look:
-                SessionLock.shared.lookNow(cause: "Sill asked macOS to lock this Mac")
+                SessionLock.shared.lookNow(cause: "Ship asked macOS to lock this Mac")
             case .sleepDisplays:
                 locker.sleepDisplays()
             case .lock:
@@ -132,7 +132,7 @@ final class PrivacyLock {
                     }
                 }
                 // SessionLock reads afresh, so a lock that shows at once is confirmed at the next tick.
-                SessionLock.shared.lookNow(cause: "Sill asked macOS to lock this Mac")
+                SessionLock.shared.lookNow(cause: "Ship asked macOS to lock this Mac")
             }
         }
         publish(display: nil)
@@ -182,7 +182,7 @@ final class PrivacyLock {
         return PrivacyPolicy.typesAt(roles)
     }
 
-    /// The status Settings › Devices and Sill.app's App Nap hold read. `display`: a fresh look at the displays,
+    /// The status Settings › Privacy and Sill.app's App Nap hold read. `display`: a fresh look at the displays,
     /// nil to keep the last one.
     private func publish(display: Bool?) {
         let s = state

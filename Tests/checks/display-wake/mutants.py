@@ -86,7 +86,7 @@ MUTANTS = {
     "M52 a refusal looked at again": ("return (DisplayWake.failedLine(result), nil)",
                                       "return (DisplayWake.failedLine(result), Look(device: device, activity: activity, wasAsleep: wasAsleep, wakesBefore: wakesSaid))"),
     # The constants
-    "M53 the assertion's name": ('static let assertionName = "Sill: a device is using this Mac"', 'static let assertionName = "Sill is streaming a Mac screen"'),
+    "M53 the assertion's name": ('static let assertionName = "Ship: a device is using this Mac"', 'static let assertionName = "Ship is streaming a Mac screen"'),
     "M54 the declaration's stats key": ('static let declaredKey = "disp.wake"', 'static let declaredKey = "in.wake"'),
     "M55 the test host's stats key": ('static let dryKey = "disp.wakeDry"', 'static let dryKey = "disp.wake"'),
     "M56 success is not 0": ("static let success: Int32 = 0", "static let success: Int32 = 1"),

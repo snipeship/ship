@@ -19,11 +19,8 @@ struct MacMenuButton: View {
     @ObservedObject var client: StreamClient
     let width: CGFloat
     let height: CGFloat
-    var radius: CGFloat = 16
     var iconSize: CGFloat = 22
     var spacing: CGFloat = 4
-    /// On the phone, the symbol in a box this tall, as row 1's buttons draw theirs.
-    var iconBox: CGFloat? = nil
     /// Opening the pull-down puts the drawer, the Settings panel and a thumbnail's lights away: one
     /// thing open at a time. (While the Aa ruler is open the button is faded out and takes no touch.)
     let onOpen: () -> Void
@@ -38,16 +35,8 @@ struct MacMenuButton: View {
     static let symbol: String = UIImage(systemName: "filemenu.and.selection") != nil ? "filemenu.and.selection" : "menubar.rectangle"
 
     var body: some View {
-        BarButton(open: open, width: width, height: height, radius: radius, accessibilityLabel: "", action: {}) {
-            VStack(spacing: spacing) {
-                Image(systemName: Self.symbol)
-                    .font(.system(size: iconSize))
-                    .foregroundStyle(open ? Palette.accent : Palette.text)
-                    .frame(height: iconBox)
-                Text("Menus")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(open ? Palette.accent : Palette.barLabel)
-            }
+        BarButton(open: open, width: width, height: height, accessibilityLabel: "", action: {}) {
+            BarLabel(symbol: Self.symbol, label: "Menus", open: open, iconSize: iconSize, spacing: spacing)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

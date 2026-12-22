@@ -12,7 +12,7 @@ import Foundation
 /// - At launch a marker means the last run ended while making a display, by a crash or a forced quit: one more stop in
 ///   a row (`displayMakeStops` in Sill.app's defaults). Two in a row and Sill makes no display by itself (`holds`): the
 ///   stage streams windows where they are, and a Mac with no working screen streams what macOS shows, until the person
-///   chooses Try Again (Settings › Virtual Display). A display that comes up resets the count; so does Try Again.
+///   chooses Try Again (Settings › Streaming). A display that comes up resets the count; so does Try Again.
 /// - The CLI keeps no marker: it makes displays only with --virtual-display, run by a person watching. TEST ONLY:
 ///   `SILL_TEST_MAKE_GUARD=<folder>` gives a test host one there (the count in a file beside it), so a gate trips it
 ///   with a marker of its own and never touches Sill.app's.
@@ -61,21 +61,21 @@ enum DisplayMakeGuard {
         guard let marker else { return nil }
         let which = parse(marker).map { "its \($0.role == "stage" ? "window" : "Desktop") display, \(iso.string(from: $0.at))" }
         if holds(stops: stops) {
-            return "Sill stopped while making a display last time (\(stops) runs in a row\(which.map { ": " + $0 } ?? "")); "
-                + "it makes none by itself until you choose Try Again in Settings › Virtual Display."
+            return "Ship quit while making a display last time (\(stops) runs in a row\(which.map { ": " + $0 } ?? "")); "
+                + "it makes none by itself until you choose Try Again in Settings › Streaming."
         }
-        return "Sill stopped while making a display last time\(which.map { " (" + $0 + ")" } ?? ""); "
+        return "Ship quit while making a display last time\(which.map { " (" + $0 + ")" } ?? ""); "
             + "after \(tripAt) runs in a row it makes none by itself."
     }
 
     /// While the guard holds and the Desktop would have had Sill's display (no real screen works), once a run.
-    static let headlessHeldLine = "Headless display: no real screen, but Sill stopped while making its displays \(tripAt) runs in a row; it makes none by itself until you choose Try Again in Settings › Virtual Display."
+    static let headlessHeldLine = "Headless display: no real screen, but Ship quit while making its displays \(tripAt) runs in a row; it makes none by itself until you choose Try Again in Settings › Streaming."
 
     /// Try Again chosen.
-    static let tryAgainLine = "Displays: Try Again chosen; Sill makes its displays again."
+    static let tryAgainLine = "Displays: Try Again chosen; Ship makes its displays again."
 
     /// The menu's few words after "real window (virtual display: …)", and VirtualStage.Failure.guarded's.
-    static let stageSummary = "Sill stopped twice while making its display"
+    static let stageSummary = "Ship quit twice while making its display"
 
 
     // MARK: The marker and the count
@@ -112,7 +112,7 @@ enum DisplayMakeGuard {
         /// Sill.app's: the folder in Application Support, the count in its defaults.
         static func app(defaults: UserDefaults = .standard) -> Store? {
             guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-            let folder = support.appendingPathComponent("Sill", isDirectory: true)
+            let folder = support.appendingPathComponent("Ship", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return Store(folder: folder, readStops: { defaults.integer(forKey: stopsKey) },
                          writeStops: { defaults.set($0, forKey: stopsKey) })
@@ -152,7 +152,7 @@ enum DisplayMakeGuard {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(Self.markerName))
         }
 
-        /// Try Again (Settings › Virtual Display): the count back to 0, so Sill makes its displays again.
+        /// Try Again (Settings › Streaming): the count back to 0, so Sill makes its displays again.
         func tryAgain() {
             stops = 0
             writeStops(0)

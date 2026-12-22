@@ -651,7 +651,7 @@ package final class StreamCoordinator {
             if let identity = remote.identity {
                 home = .tls(StreamServer.HomeTLS(identity: identity, trust: remote.trust))
             } else {
-                home = .closed("Sill couldn’t use its key \(remote.keyPlace) (\(remote.identityProblem ?? "no identity"))")
+                home = .closed("Ship couldn’t use its key \(remote.keyPlace) (\(remote.identityProblem ?? "no identity"))")
             }
         }
         // The test pattern is for test clients, not devices.
@@ -791,8 +791,11 @@ package final class StreamCoordinator {
                 // A paired device shows its paired name until its own stats arrive, and a remote one
                 // its route; a home device its link (Wired, Wi-Fi, Direct) as soon as it is known.
                 self.status.update {
-                    $0.devices.append(HostStatusSnapshot.Device(id: id, endpoint: "\(connection.endpoint)", name: route.pairedName,
-                                                                route: link, remoteRoute: route.label))
+                    var device = HostStatusSnapshot.Device(id: id, endpoint: "\(connection.endpoint)", name: route.pairedName,
+                                                           route: link, remoteRoute: route.label)
+                    device.pairedName = route.pairedName
+                    device.pairedKey = route.fingerprint.map(RemoteIdentity.shortName)
+                    $0.devices.append(device)
                 }
                 // Admitted while the Mac was deciding a change that cuts it off (Remove, Require pairing,
                 // Remote Access or internet access: the decision saved it, a keychain write or its prompt,
@@ -1144,11 +1147,11 @@ package final class StreamCoordinator {
     // MARK: The macOS firewall
 
     /// Asks the macOS firewall, read-only, whether it blocks this process (FirewallCheck, then
-    /// FirewallRule's verdict into the status: Sill.app's Settings › General and its menu say so), and
+    /// FirewallRule's verdict into the status: Sill.app's Settings › Devices and its menu say so), and
     /// prints one line when the verdict changes (none for a first one that blocks nothing). At launch,
     /// whenever the listener comes up, when Sill.app's status menu opens (a block that came after
     /// launch; the menu is built before the answer, so its item shows from the next opening), when
-    /// its Settings › General opens or Sill becomes active over it, and when a device gets in from
+    /// its Settings › Devices opens or Sill becomes active over it, and when a device gets in from
     /// the network while the verdict says none can; never on a timer. One check at a time: one asked
     /// for meanwhile runs once more after it, so its answer is never older than the request.
     package func checkFirewall() {
@@ -1178,6 +1181,13 @@ package final class StreamCoordinator {
         if let line = clipboard.testHookLine { print(line) }   // TEST ONLY, and only with one of its variables set
         // TEST ONLY, on a test host with one of SessionLock's variables set.
         for line in SessionLock.testHookLines(testHost: server.isTestHost, environment: ProcessInfo.processInfo.environment) { print(line) }
+        // TEST ONLY: Disconnect that many seconds in, as the menu's click does it (sillclient.py prints its goodbye).
+        if server.isTestHost, let after = ProcessInfo.processInfo.environment["SILL_TEST_DISCONNECT"].flatMap(Double.init), after > 0 {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(after))
+                self?.disconnectDevices()
+            }
+        }
         // Show this account while another user is on the screen (docs/off-console-plan.md): one line, only when on.
         if config.offConsoleView { print(LockPolicy.offConsoleViewStartLine) }
         // Lock this Mac when the last device leaves: a test host's hooks, and one line, only when on.
@@ -1432,11 +1442,11 @@ package final class StreamCoordinator {
         // in the background, before the first chunk needs it.
         if !old.sendAudio, next.sendAudio { audio.prepare() }
         if old.sendAudio != next.sendAudio, !switching { audioFollow() }
-        // A Mac with no screen's switch (Settings › Virtual Display), Sill's display's alone, never the pipeline's.
+        // A Mac with no screen's switch (Settings › Streaming), Sill's display's alone, never the pipeline's.
         if old.headlessDisplay != next.headlessDisplay { headlessSwitched(on: next.headlessDisplay) }
-        // The Virtual Desktop's switch (Settings › Displays, the menu, a paired device): its stop and its display, at once.
+        // The Virtual Desktop's switch (Settings › Streaming, the menu, a paired device): its stop and its display, at once.
         if old.virtualDesktop != next.virtualDesktop { virtualDesktopSwitched(on: next.virtualDesktop) }
-        // How long it stays once no device shows it (Settings › Displays; the Mac's alone): the rule looks again at once, so a
+        // How long it stays once no device shows it (Settings › Streaming; the Mac's alone): the rule looks again at once, so a
         // shorter wait already over removes it now (the spacing still holds), and a longer one keeps it. A test host's own
         // grace (SILL_TEST_VD_GRACE) stays.
         if old.virtualDesktopWait != next.virtualDesktopWait, testVirtualDesktopGrace == nil {
@@ -1470,7 +1480,7 @@ package final class StreamCoordinator {
         }
     }
 
-    /// Settings › Virtual Display › Try Again: clear a run-level disable, and stage the streamed
+    /// Settings › Streaming › Try Again: clear a run-level disable, and stage the streamed
     /// window again.
     package func retryVirtualDisplay() async {
         enableVirtualDisplay()
@@ -1532,7 +1542,7 @@ package final class StreamCoordinator {
             saidAsleepNotGone = true
         }
         guard displayWatch.real == 0, headlessGateAllows() else {
-            // No real screen, and only the person's switch (Settings › Virtual Display, --no-headless-display), or the
+            // No real screen, and only the person's switch (Settings › Streaming, --no-headless-display), or the
             // guard for #380, keeps Sill's display from being made: one line, the switch's until it is turned on again,
             // the guard's once a run.
             if displayWatch.real == 0, !config.headlessDisplay {
@@ -1694,7 +1704,7 @@ package final class StreamCoordinator {
         }
     }
 
-    /// Try Again, from Settings › Virtual Display while the guard for #380 holds: Sill makes its displays again, and a
+    /// Try Again, from Settings › Streaming while the guard for #380 holds: Sill makes its displays again, and a
     /// Desktop streaming with no real screen asks for Sill's display at once.
     package func tryDisplaysAgain() {
         guard let displayGuard, displayGuard.holds else { return }
@@ -2279,7 +2289,7 @@ package final class StreamCoordinator {
         // Off console (another user, or the login window, on the screen): Sill's own Desktop display goes at once
         // (LockPolicy.makesDesktopDisplay: never off console).
         if now == .offConsole, hasHeadlessDisplay {
-            await removeHeadlessAtOnce(line: "Headless display: this session is off the console; removed Sill's display (it would be the displays of the user on the screen).") {
+            await removeHeadlessAtOnce(line: "Headless display: this session is off the console; removed Ship's display (it would be the displays of the user on the screen).") {
                 self.lockReading == .offConsole
             }
         }
@@ -3429,6 +3439,19 @@ package final class StreamCoordinator {
         for (id, route) in routes where matching(route) { markRevoked(id) }
     }
 
+    /// Disconnect, in the Mac's menu: every session now is told goodbye in words (Goodbye.disconnected) and closed.
+    /// Their devices go home and stay there until the person taps this Mac again; they stay paired, and a device that
+    /// connects a moment later is welcome. A cut in every other way (what they hold down goes up, nothing they send
+    /// lands, the screen's dark and the lock take it as a leave), but a file on its way ends as lost, not as unpaired.
+    package func disconnectDevices() {
+        let ids = Set(routes.keys)
+        guard !ids.isEmpty else { return }
+        for id in ids { files.stop(connection: id, .lost, tellPeer: true) }
+        cutOff { _ in true }
+        server.closeSessions(Goodbye.disconnected(mac: macName), matching: { _ in true },
+                             line: { name, endpoint in "Disconnected \(name) at \(endpoint), from this Mac’s menu." })
+    }
+
     private func markRevoked(_ id: ObjectIdentifier) {
         guard revoked.insert(id).inserted else { return }
         // Its transfer stops, its partial files deleted (docs/files-plan.md §11).
@@ -3791,7 +3814,7 @@ package final class StreamCoordinator {
         await select(source)
         if active == source { await outcome(.started); return }
         let failure = (synthetic ? testStartFailure : capture.lastStartFailure).map { $0 as NSError }
-        await outcome(.failed(failure.map { CaptureRestart.cause(domain: $0.domain, code: $0.code) } ?? .other("Sill", 0),
+        await outcome(.failed(failure.map { CaptureRestart.cause(domain: $0.domain, code: $0.code) } ?? .other("Ship", 0),
                               code: failure.flatMap { CaptureRestart.codeWords(domain: $0.domain, code: $0.code) }))
     }
 
@@ -4044,7 +4067,7 @@ package final class StreamCoordinator {
     ///   identity. Off console the Desktop streams the placeholder, which captures no display; with the off-console view
     ///   it streams the main display, so it starts again, once, on what is left. Back on the console with no screen, the
     ///   Desktop asks for it again and it is made two seconds after the return (`Watch.cameBack`);
-    /// - its switch turned off in Settings › Virtual Display (`headlessSwitched`): the Desktop starts again, once, on what
+    /// - its switch turned off in Settings › Streaming (`headlessSwitched`): the Desktop starts again, once, on what
     ///   macOS shows (its stand-in on a Mac with no screen), and none is made until the switch is on again.
     private func removeHeadlessAtOnce(line: String, still: () -> Bool) async {
         for _ in 0..<100 where switching { try? await Task.sleep(for: .milliseconds(50)) }
@@ -4250,7 +4273,7 @@ package final class StreamCoordinator {
     /// Honoured only by a test host (DoorPolicy.isTestHost); anywhere else one line says it is ignored.
     static func makeGuardHook(environment env: [String: String], testHost: Bool) -> (store: DisplayMakeGuard.Store?, line: String?) {
         guard let raw = env["SILL_TEST_MAKE_GUARD"], !raw.isEmpty else { return (nil, nil) }
-        guard testHost else { return (nil, "SILL_TEST_MAKE_GUARD ignored: only a --synthetic test host takes it, never Sill.app.") }
+        guard testHost else { return (nil, "SILL_TEST_MAKE_GUARD ignored: only a --synthetic test host takes it, never Ship.app.") }
         let store = DisplayMakeGuard.Store.test(folder: URL(fileURLWithPath: raw, isDirectory: true))
         return (store, "Test guard: the guard for #380 keeps its marker and count in \(raw) (SILL_TEST_MAKE_GUARD); "
                     + "\(store.stops) stop\(store.stops == 1 ? "" : "s") in a row\(store.holds ? ": it holds" : "").")
@@ -4282,7 +4305,7 @@ package final class StreamCoordinator {
 
     /// What the sound should be of now, and why none when none: the log's reason.
     private func audioKey() -> (AudioKey, String) {
-        if shuttingDown { return (.none, "Sill is quitting") }
+        if shuttingDown { return (.none, "Ship is quitting") }
         guard config.sendAudio else { return (.none, "Send Audio is off") }
         guard audioListeners > 0 else { return (.none, "no connected device plays sound") }
         guard lockAllowed.sound else { return (.none, "this Mac is locked") }
@@ -4307,7 +4330,7 @@ package final class StreamCoordinator {
                 return (.none, "the streamed window's app is not known")
             }
             // Sill's own sound never goes out (and the capture leaves this process out anyway).
-            guard pid != WindowCatalog.ownPID else { return (.none, "Sill's own window streams") }
+            guard pid != WindowCatalog.ownPID else { return (.none, "Ship's own window streams") }
             let name = NSRunningApplication(processIdentifier: pid)?.localizedName
                 ?? catalog.window(id: id)?.owningApplication?.applicationName ?? "pid \(pid)"
             return (.app(pid: pid, display: appAudioDisplay?.displayID ?? 0, name: SafeText.label(name)), "")
@@ -4352,7 +4375,7 @@ package final class StreamCoordinator {
             } else {
                 filter = SCContentFilter(display: display, excludingWindows: [])   // the CLI: no Sill app to leave out
             }
-            return .source(AudioCapture(filter: filter, queue: audio.queue), line: "Audio: capturing the whole Mac's sound (every app but Sill).")
+            return .source(AudioCapture(filter: filter, queue: audio.queue), line: "Audio: capturing the whole Mac's sound (every app but Ship).")
         case .app(let pid, let displayID, let name):
             // The display the key names while it is still Sill's, else the one `appAudioDisplay` gives now.
             guard let display = (stage.scDisplay.flatMap { $0.displayID == displayID ? $0 : nil }) ?? appAudioDisplay else { return .failed("no display to capture from") }
@@ -4411,7 +4434,7 @@ package final class StreamCoordinator {
         injector.releaseAll()
         server.goodbyeAll(Goodbye(reason: Goodbye.quit), within: 0.1)
         shuttingDown = true
-        audio.shutdown()   // "Audio stopped: Sill is quitting."
+        audio.shutdown()   // "Audio stopped: Ship is quitting."
         restoreFits(keeping: nil)
         stage.release()
         releaseCheck?.cancel()
@@ -4425,7 +4448,7 @@ package final class StreamCoordinator {
     // MARK: The Virtual Desktop (phase 2b of docs/virtual-desktop-plan.md as revised 2026-11-18)
     //
     // A display of Sill's own after the Mac's screens, the Desktop's last stop (DesktopDisplays.candidates' `virtualDesktop`),
-    // while its switch is on (HostConfig.virtualDesktop: Settings › Displays, the menu, a paired device's panel) and this Mac
+    // while its switch is on (HostConfig.virtualDesktop: Settings › Streaming, the menu, a paired device's panel) and this Mac
     // can make it. Its rule is VirtualDesktopLife's (made when a device shows its stop, kept while shown and its grace after,
     // kept while locked until the unlock, removed at once off console, switched off or at the grace's end, at most one change
     // of the Desktop's display every 3 s and ten a minute, never the main display beside a real screen); its size and rate
@@ -4813,7 +4836,7 @@ package final class StreamCoordinator {
             status.update { $0.virtualDesktop.encoder = e; $0.virtualDesktop.encoderFor = key }
             let note = VirtualDesktopBudget.encoderNote(width: px.width, height: px.height, hz: hz, encoder: e)
             let line = "Virtual Desktop: \(VirtualDesktopSize.words(config.virtualDesktopSize)) at \(VirtualDesktopSize.rateWords(hz)): "
-                + (note ?? "this Mac's encoder carries it" + (e.fps == nil && e.widest == nil ? " as far as Sill knows (not measured yet)." : "."))
+                + (note ?? "this Mac's encoder carries it" + (e.fps == nil && e.widest == nil ? " as far as Ship knows (not measured yet)." : "."))
             if line != encoderCarriedLine { print(line) }
             encoderCarriedLine = line
         }
@@ -4871,7 +4894,7 @@ package final class StreamCoordinator {
     }
 
     /// The size and rate the Virtual Desktop has when it is made now, by the person's choice (`t`'s virtualDesktopSize and
-    /// virtualDesktopHz; Sill.app's Settings › Displays, the CLI's --virtual-desktop=…): This device's (the space its picture
+    /// virtualDesktopHz; Sill.app's Settings › Streaming, the CLI's --virtual-desktop=…): This device's (the space its picture
     /// has, at Retina, VirtualDesktopSize.device, for viewport `vp`; #200's 1920×1080 with none), the main display's mode
     /// (VirtualDesktopSize.main), or a fixed size; the rate the chosen one, else the device's, held to the Frame Rate limit.
     private func virtualDesktopWanted(target t: HostConfig, viewport vp: Viewport?) -> (size: VirtualDesktopSize.Size, hz: Int) {
@@ -5002,7 +5025,7 @@ package final class StreamCoordinator {
                 desktopFollow = VirtualDesktopSize.Follow(made: size, at: CFAbsoluteTimeGetCurrent())
             }
             status.update { $0.sillDisplay?.virtualDesktop = true }
-            print("Virtual Desktop: a real screen works again; Sill's display stays as the Virtual Desktop, which a device shows.")
+            print("Virtual Desktop: a real screen works again; Ship's display stays as the Virtual Desktop, which a device shows.")
         }
     }
 
@@ -5523,7 +5546,7 @@ package final class StreamCoordinator {
         if wasVirtual { virtualDesktopGone() } else { headlessHz = nil; status.update { $0.sillDisplay = nil } }
         catalog.keepsSills = false
         print(wasVirtual ? "Virtual Desktop: macOS removed it; its windows are where macOS put them."
-                         : "Headless display: macOS removed Sill's display; the Desktop starts again on what is left.")
+                         : "Headless display: macOS removed Ship's display; the Desktop starts again on what is left.")
         lookAtDisplays(changed: true)
         refreshVirtualDesktop()
         Task { @MainActor in
@@ -5557,7 +5580,7 @@ package final class StreamCoordinator {
         darken.quit()
     }
 
-    /// Settings › Devices opened: Lock this Mac when the last device leaves looks again at whether this Mac has a
+    /// Settings › Privacy opened: Lock this Mac when the last device leaves looks again at whether this Mac has a
     /// display to type its password at (a monitor plugged in or out since), for the warning under its switch.
     package func lookAtDisplaysForLock() {
         privacy.lookAtDisplays()
@@ -6180,9 +6203,12 @@ package final class StreamCoordinator {
         // A report about the bitrate that runs while it is still the target's; one about a bitrate a
         // pick has just replaced is stale (the restart's reset clears it a moment later).
         let link = linkReports[id].flatMap { $0.bitrate == t.effective(away: awayWanted).bitrate ? $0 : nil }
+        // Always both pairs, the away one the home one again where no separate value stands: a device of
+        // any version decodes every field or nothing, and shows the quality that really runs.
+        let awayPair = t.effective(away: true)
         let away = remote.map { _ in
             AwayQuality(homeBitrate: t.bitrate, homeCaptureScale: Double(t.captureScale),
-                        awayBitrate: t.awayBitrate, awayCaptureScale: Double(t.awayCaptureScale),
+                        awayBitrate: awayPair.bitrate, awayCaptureScale: Double(awayPair.captureScale),
                         thisConnectionAway: thisAway, awayRunning: awayWanted)
         }
         var state = HostSettingsState(settings: t.streamSettings(away: thisAway),

@@ -212,7 +212,7 @@ func vpnMemory() {
           && R.classify(.dns(R.dnsNoSuchName), candidate: rememberedName, usedTunnel: nil) == nil
           && R.classify(.dns(-65537), candidate: rememberedName, usedTunnel: nil) == nil
           && R.classify(.dns(R.dnsNoSuchRecord), candidate: R.Candidate(host: tsName.host, port: 7455, kind: MacAddress.vpn, via: "Tailscale"), usedTunnel: nil) == .vpnOff)
-    check("a TLS that is not Sill's: nothing there", R.classify(.tls(-9836), candidate: remembered, usedTunnel: true) == nil
+    check("a TLS that is not Ship's: nothing there", R.classify(.tls(-9836), candidate: remembered, usedTunnel: true) == nil
           && R.classify(.tls(-9836), candidate: listedC, usedTunnel: true) == .notSill)
     check("the Mac's own answers count as anywhere: our key refused, its goodbyes, its door's refusal",
           R.classify(.tls(-9825), candidate: remembered, usedTunnel: true) == .revoked && R.classify(.tls(-9829), candidate: remembered, usedTunnel: true) == .revoked
@@ -220,7 +220,7 @@ func vpnMemory() {
           && R.classify(.goodbye(Goodbye.remoteOff), candidate: remembered, usedTunnel: nil) == .remoteOff
           && R.classify(.goodbye(Goodbye.busy), candidate: remembered, usedTunnel: nil) == .busy
           && R.classify(.tls(-9816), candidate: remembered, usedTunnel: true) == .refused && R.classify(.tls(-9806), candidate: remembered, usedTunnel: true) == .refused
-          && R.classify(.posix(ECONNREFUSED), candidate: remembered, usedTunnel: true) == .refused
+          && R.classify(.posix(ECONNREFUSED), candidate: remembered, usedTunnel: true) == .notListening
           && R.classify(.tlsAfterReady(-9836), candidate: remembered, usedTunnel: nil) == .notSill)
     check("silence counts as anywhere: no answer through the tunnel, this device's VPN off without one",
           R.classify(.timeout, candidate: remembered, usedTunnel: true) == .noAnswer && R.classify(.timeout, candidate: remembered, usedTunnel: false) == .vpnOff
@@ -250,9 +250,11 @@ func vpnMemory() {
          "Tailscale looks off on this iPad or on Mac mini. Turn it on for both, then tap Mac mini."),
         ("the name gone (the Mac renamed), the addresses silent", { c in c.isName ? (.dns(R.dnsNoSuchRecord), nil) : (.timeout, true) }, .noAnswer, silent),
         ("another key at every address", { _ in (.tls(-9808), true) }, .noAnswer, silent),
-        ("something that is not Sill at every address", { _ in (.tls(-9836), true) }, .noAnswer, silent),
-        ("a refusal (nothing listening on the Mac's port)", { _ in (.posix(ECONNREFUSED), true) }, .refused,
-         "Mac mini answered, but Sill isn’t accepting remote connections there. Check that Sill is open and Remote Access is on. If you changed its port, connect at home once."),
+        ("something that is not Ship at every address", { _ in (.tls(-9836), true) }, .noAnswer, silent),
+        ("a refusal (nothing listening on the Mac's port)", { _ in (.posix(ECONNREFUSED), true) }, .notListening,
+         "Mac mini is on, but Ship isn’t open there or isn’t letting devices connect. Open Ship on the Mac, then tap Mac mini."),
+        ("closed by the Mac before TLS", { _ in (.posix(ECONNRESET), true) }, .refused,
+         "Mac mini answered, but Ship isn’t accepting connections. Check that Ship is open there and lets devices connect. If you changed its port, pair again."),
     ]
     for (label, end, failure, text) in table {
         for m in [only, record([wifi], listedAt: t1, remembered: only.rememberedAddresses)] {
@@ -262,12 +264,12 @@ func vpnMemory() {
     }
     let rememberedWinner = dial(only, at: t2, local: hotspot).first ?? R.Candidate(host: "", port: 0, kind: "", via: "")
     let winnerTable: [(String, R.End, String)] = [
-        ("the Mac refused this iPad's key", .tlsAfterReady(-9825), "Mac mini no longer accepts this iPad. Pair it again from Sill’s Settings on the Mac."),
-        ("Remote Access off", .goodbye(Goodbye.remoteOff), "Mac mini turned off Remote Access."),
+        ("the Mac refused this iPad's key", .tlsAfterReady(-9825), "Mac mini no longer accepts this iPad. Pair it again from Ship’s Settings on the Mac."),
+        ("Remote Access off", .goodbye(Goodbye.remoteOff), "Mac mini stopped letting devices connect."),
         ("eight devices already", .goodbye(Goodbye.busy), "Mac mini is already serving 8 devices."),
         ("no window list", .noWindowList, silent),
         ("closed after the handshake", .posix(ECONNRESET),
-         "Mac mini answered, but Sill isn’t accepting remote connections there. Check that Sill is open and Remote Access is on. If you changed its port, connect at home once."),
+         "Mac mini answered, but Ship isn’t accepting connections. Check that Ship is open there and lets devices connect. If you changed its port, pair again."),
     ]
     for (label, end, text) in winnerTable {
         check("words, a remembered winner that ended before its window list: \(label)", winnerWords(only, at: t2, winner: rememberedWinner, end) == text)

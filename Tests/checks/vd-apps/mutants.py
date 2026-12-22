@@ -109,7 +109,7 @@ MUTANTS = [
     ("L4 the wait's seconds unrounded", "apps", "within \\(Int(seconds.rounded())) s;", "within \\(seconds) s;"),
     ("L5 a home line for none", "apps", "        guard n > 0 else { return nil }\n", ""),
     ("L6 one window said as many", "apps", "        return n == 1 ? \"Virtual Desktop: 1 window", "        return n == 0 ? \"Virtual Desktop: 1 window"),
-    ("L7 no Accessibility said as refused", "apps", "            case .noAccessibility: return \"Sill needs Accessibility to move windows\"",
+    ("L7 no Accessibility said as refused", "apps", "            case .noAccessibility: return \"Ship needs Accessibility to move windows\"",
      "            case .noAccessibility: return \"Accessibility did not move it there\""),
     # TEST ONLY: the said apps
     ("T1 any wait taken", "apps", "                    guard let s = Double(entry.dropFirst(5)), s.isFinite, s >= 1, s <= 120 else { return nil }",

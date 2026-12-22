@@ -240,7 +240,7 @@ MUTANTS = [
      '("v", 0x19), ("x", 0x1B),'),
     ("the ⌘ shortcuts' S and T keys swapped (#129)", CHORDS,
      '("s", 0x16), ("t", 0x17),', '("s", 0x17), ("t", 0x16),'),
-    ("the ⌘ shortcuts claim ⌘Q, which quits Sill on this Mac (#129)", CHORDS,
+    ("the ⌘ shortcuts claim ⌘Q, which quits Ship on this Mac (#129)", CHORDS,
      '("o", 0x12), ("p", 0x13),', '("o", 0x12), ("p", 0x13), ("q", 0x14),'),
     ("a ⌘ shortcut's character in capitals (#129)", CHORDS, '("a", 0x04),', '("A", 0x04),'),
     # Shifted return and tab

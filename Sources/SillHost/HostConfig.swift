@@ -14,12 +14,14 @@ package struct HostConfig: Equatable, Sendable {
     package var captureScale: CGFloat
     /// Bits per second per 60 fps; a faster stream gets proportionally more.
     package var bitrate: Int
-    /// The away quality (docs/remote-bundle-plan.md §5): what streams while every connected device is
-    /// away from home (through a VPN or over the internet). Per 60 fps and 2/1, like `bitrate` and
-    /// `captureScale`, which are the home quality: what the Mac's menu sets and what runs while any
-    /// device is at home. A device away sets these, never the home pair (`applyingAway`).
-    package var awayBitrate: Int
-    package var awayCaptureScale: CGFloat
+    /// A separate away quality (docs/remote-bundle-plan.md §5), for a person who once chose one: what
+    /// streams while every connected device is away from home, in place of `bitrate` and
+    /// `captureScale`. Nil, the default since Ship, is no separate value: `bitrate` and `captureScale`
+    /// then drive every connection. Every connection comes through Tailscale now, which counts as away,
+    /// so a default of its own here made Quality and Resolution do nothing and held every stream at
+    /// 4 Mbps without Retina. Each of the two stands alone, and `quality` and `resolution` replace it.
+    package var awayBitrate: Int?
+    package var awayCaptureScale: CGFloat?
     /// Apple: trades quality for encode speed; try after the baseline.
     package var prioritizeSpeed: Bool
     /// A picked window streams from its own HiDPI virtual display (see VirtualStage). Needs the
@@ -106,7 +108,7 @@ package struct HostConfig: Equatable, Sendable {
     /// Darken this Mac's screen while a device uses it (docs/privacy-mode-plan.md, part 2; issues #133 and #323;
     /// DarkenPolicy, PrivacyScreen): off, only while a device away from home is connected, or whenever one is. Off in
     /// both `standard` and `app`; the CLI takes it only with --synthetic (`--darken=away|any`), where it darkens nothing
-    /// and says what it would do; Sill.app's switches are in Settings › Devices (Darken this Mac's screen, and Only while
+    /// and says what it would do; Sill.app's switches are in Settings › Privacy (Darken this Mac's screen, and Only while
     /// a device is away from home under it: DarkenPolicy.scope). The Mac's alone, like Share clipboard: absent from
     /// StreamSettings, HostSettingsChange, DeviceSettings.accepted, `applying` and `restartNeeded`, so no device turns it
     /// on or off. Applied at once (`StreamCoordinator.setTarget`), never by a restart.
@@ -116,33 +118,33 @@ package struct HostConfig: Equatable, Sendable {
     /// alone, applied at once, like `darkenScreen`.
     package var darkenKeysLock: Bool
     /// How long this Mac's screen stays dark after the last device that darkens it leaves, in case it comes back
-    /// (DarkenPolicy rule 6; Settings › Devices' Stay dark after the last device leaves): 5 s (`short`) in both `standard`
+    /// (DarkenPolicy rule 6; Settings › Privacy' Stay dark after the last device leaves): 5 s (`short`) in both `standard`
     /// and `app` (Noah, 2026-11-24, after his first try: 30 s was too long, "could we make it fast?"), or 30 s
     /// (`long`, the lock's own wait, through which a connection that drops and comes back never shows the desktop).
     /// With Lock this Mac when the last device leaves on, the black holds until the lock whatever this says. The Mac's
     /// alone, applied at once, like `darkenScreen`.
     package var darkenWait: DarkenWait
-    /// While this Mac's screen is dark, its pointer is hidden there too (DarkenPolicy rule 15; Settings › Devices' Hide
+    /// While this Mac's screen is dark, its pointer is hidden there too (DarkenPolicy rule 15; Settings › Privacy' Hide
     /// the pointer too; Noah, 2026-11-24: "The cursor is still shown when darkened"). On in both. The Mac's alone,
     /// applied at once, like `darkenScreen`.
     package var darkenHidesPointer: Bool
     /// After a dropped connection (the Mac stopped hearing the device, or its link stalled: DarkenPolicy.dropped), this
     /// Mac's screen stays dark 30 s, the old cover, whatever `darkenWait` says; a device that leaves on purpose still
-    /// gets `darkenWait` (DarkenPolicy rule 6, run 9; Settings › Devices' Stay dark 30 seconds if a connection drops; PR
+    /// gets `darkenWait` (DarkenPolicy rule 6, run 9; Settings › Privacy' Stay dark 30 seconds if a connection drops; PR
     /// #400's known defect 1). On in both. The Mac's alone, applied at once, like `darkenScreen`.
     package var darkenCoversDrops: Bool
     /// While this Mac's screen is dark, VoiceOver starting on it locks it, keys locking or passing, since it would read
-    /// the covered windows aloud (DarkenPolicy rule 7, run 9; Settings › Devices' Starting VoiceOver on this Mac locks
+    /// the covered windows aloud (DarkenPolicy rule 7, run 9; Settings › Privacy' Starting VoiceOver on this Mac locks
     /// it; known defect 12). On in both. The Mac's alone, applied at once, like `darkenScreen`.
     package var darkenVoiceOverLocks: Bool
     /// Under Lock this Mac when the last device leaves, while Darken this Mac's screen is on: a visit whose last unlock was
     /// at this Mac itself (DarkenPolicy rule 8's witness) is not locked at its end, and such an unlock during the lock's
-    /// wait ends it (PrivacyPolicy, run 9 of PR #400; Settings › Devices' Not if you unlocked it here meanwhile; known
+    /// wait ends it (PrivacyPolicy, run 9 of PR #400; Settings › Privacy' Not if you unlocked it here meanwhile; known
     /// defect 3). On in both; with darkening off it does nothing, so the lock alone is main's. The Mac's alone, applied
     /// at once, like `lockAfterSession`.
     package var lockNotAfterUnlockHere: Bool
     /// While this Mac's screen is dark, its speakers are silent: a muted Core Audio tap of every app's sound, macOS 14.2
-    /// and later, with System Audio Recording (DarkenPolicy.Speakers, run 9; Settings › Devices' Silence this Mac's
+    /// and later, with System Audio Recording (DarkenPolicy.Speakers, run 9; Settings › Privacy' Silence this Mac's
     /// speakers too; known defect 2; Noah, 2026-11-29: "switch that is off until someone turns it on"). Off in both. The
     /// Mac's alone, applied at once, like `darkenScreen`. Last in the init with a default, so every HostConfig made before
     /// it keeps it off.
@@ -174,7 +176,7 @@ package struct HostConfig: Equatable, Sendable {
     /// as main display), one of VirtualDesktopSize.offered as "WxH@S", or since 2026-11-25 a size the person typed in the
     /// same form (VirtualDesktopSize.custom: Noah, 2026-11-24, custom sizes up to a device's budget, VirtualDesktopBudget);
     /// anything else is This device (`validated`), and a Sill for Mac before custom sizes reads a typed one so too. Set on
-    /// the Mac (Sill.app's Settings › Displays, its key `virtualDesktopSize`; the CLI's --virtual-desktop=…); a device's
+    /// the Mac (Sill.app's Settings › Streaming, its key `virtualDesktopSize`; the CLI's --virtual-desktop=…); a device's
     /// pickers and their wire fields are phase 3's. Taken the next time the Virtual Desktop is made.
     package var virtualDesktopSize: String
     /// Its refresh rate: 0 (the device's, the default), or 24 to 120 Hz (VirtualDesktopSize.rateAllowed: the picker's
@@ -186,11 +188,11 @@ package struct HostConfig: Equatable, Sendable {
     /// opens there and nothing is picked, the devices staying on it; an app open already moves its window over, and back
     /// where it was when the Virtual Desktop goes. A tapped thumbnail picks as before, and so does the Apps list anywhere
     /// else. On in both `standard` and `app` (his "on by default"); the CLI's `--no-virtual-desktop-apps` turns it off.
-    /// Set from the Mac (Sill.app's key `virtualDesktopApps`, under the Virtual Desktop's switch in Settings › Displays) and
+    /// Set from the Mac (Sill.app's key `virtualDesktopApps`, under the Virtual Desktop's switch in Settings › Streaming) and
     /// from a paired device's Settings panel, home or away, as the Virtual Desktop's own switch (`DeviceSettings.accepted`).
     /// Read at each launch, never by a restart of the pipeline (absent from `restartNeeded`).
     package var virtualDesktopApps: Bool
-    /// How long the Virtual Desktop stays once no device shows it (VirtualDesktopLife's grace; Settings › Displays' Keep it
+    /// How long the Virtual Desktop stays once no device shows it (VirtualDesktopLife's grace; Settings › Streaming' Keep it
     /// after no device shows it): 5 s (`short`) in both `standard` and `app`, or 30 s (`long`, its wait until 2026-11-29, through
     /// which a step away and back, or a connection that drops and comes back, finds it and its windows still there). Noah,
     /// 2026-11-29, after his Mac's screens dimmed at its removal 30 s after his iPad stepped off it ("Why does it wait 30
@@ -200,7 +202,7 @@ package struct HostConfig: Equatable, Sendable {
     /// the rule looks again with it). The spacing (VirtualDesktopLife: 3 s between changes, ten a minute) stays either way.
     package var virtualDesktopWait: VirtualDesktopWait
     /// How long after the last device leaves this Mac locks, with Lock this Mac when the last device leaves on (PrivacyPolicy;
-    /// Settings › Devices' Wait before locking): 30 s (`long`, the lock's only wait until 2026-12-08) in both `standard`
+    /// Settings › Privacy' Wait before locking): 30 s (`long`, the lock's only wait until 2026-12-08) in both `standard`
     /// and `app`, so no Mac's lock changes by itself, or 5 s (`short`). Noah, 2026-12-08, once the log showed it locked
     /// 30 s after he left: "It does work. Make it a choice of 5 or 30 like darkening has." A dropped connection (the Mac
     /// stopped hearing the device, or its link stalled: DarkenPolicy.dropped) still waits 30 s whatever this says, so a
@@ -249,7 +251,7 @@ package struct HostConfig: Equatable, Sendable {
     }
 
     /// Every knob is required, so the compiler finds each place that builds one when a knob is added.
-    package init(maxFPS: Int, captureScale: CGFloat, bitrate: Int, awayBitrate: Int, awayCaptureScale: CGFloat,
+    package init(maxFPS: Int, captureScale: CGFloat, bitrate: Int, awayBitrate: Int?, awayCaptureScale: CGFloat?,
                  prioritizeSpeed: Bool, virtualDisplay: Bool, directWireless: Bool, remoteAccess: Bool, remotePort: Int,
                  internetAccess: Bool, requirePairing: Bool, shareClipboard: Bool, sendAudio: Bool, shareClipboardImages: Bool,
                  offConsoleView: Bool, lockAfterSession: Bool, lockSleepsDisplay: Bool, lockOnlyAfterAway: Bool,
@@ -302,8 +304,9 @@ package struct HostConfig: Equatable, Sendable {
     /// with --virtual-display, which runs the AppKit loop the display needs. Direct Wireless off in
     /// both (Noah, 2026-09-24): AWDL costs every Wi-Fi stream its steadiness, and a shared network needs
     /// none of it. Remote access and internet access off in both: only the Mac's own user widens
-    /// exposure. 7455 is unassigned at IANA and below the ephemeral range. Away from home, Low ·
-    /// Standard (Noah, 2026-09-25): a slow connection never starts at the home quality. Require
+    /// exposure. 7455 is unassigned at IANA and below the ephemeral range. No separate away
+    /// quality: Balanced and Retina are what streams, whatever the route, and a link that cannot carry
+    /// them is said (LinkJudge), never lowered in silence. Require
     /// pairing on: a home door that speaks TLS admits only paired devices until the Mac's user says
     /// otherwise. Share clipboard with devices on (2026-10-14): each device has its own switch too; and
     /// its Include images on, the Mac owner's veto (each device's Include Images is off until turned on).
@@ -318,7 +321,7 @@ package struct HostConfig: Equatable, Sendable {
     /// it stays 5 s once no device shows it (Noah, 2026-11-29). The lock waits 30 s after the last device leaves, as it
     /// always did, until its user picks 5 (Noah, 2026-12-08).
     package static let standard = HostConfig(maxFPS: 120, captureScale: 2, bitrate: 15_000_000,
-                                             awayBitrate: 4_000_000, awayCaptureScale: 1,
+                                             awayBitrate: nil, awayCaptureScale: nil,
                                              prioritizeSpeed: false, virtualDisplay: false, directWireless: false,
                                              remoteAccess: false, remotePort: 7455, internetAccess: false,
                                              requirePairing: true, shareClipboard: true, sendAudio: false,
@@ -334,7 +337,8 @@ package struct HostConfig: Equatable, Sendable {
                                              virtualDesktopWait: .short,
                                              lockWait: .long)
 
-    /// Sill.app's defaults: `standard` with the virtual display on (Noah, 2026-10-27: "have Virtual
+    /// Sill.app's defaults: `standard` with Remote Access on (a paired device reaches this Mac through
+    /// Tailscale or not at all, so off is a choice, never the start) and the virtual display on (Noah, 2026-10-27: "have Virtual
     /// Desktop on by default. Of course, if a user changes a setting remember their choice for future
     /// sessions as you do now"). HostSettings registers these, so a key the Mac's user or a device ever
     /// set (`virtualDisplay` in local.snipeship.sill.mac) always wins, and only an install that never set it
@@ -384,8 +388,8 @@ package struct HostConfig: Equatable, Sendable {
         c.maxFPS = min(max(maxFPS, 24), 120)
         c.captureScale = captureScale >= 1.5 ? 2 : 1
         c.bitrate = min(max(bitrate, 1_000_000), 200_000_000)
-        c.awayCaptureScale = awayCaptureScale >= 1.5 ? 2 : 1
-        c.awayBitrate = min(max(awayBitrate, 1_000_000), 200_000_000)
+        c.awayCaptureScale = awayCaptureScale.map { $0 >= 1.5 ? 2 : 1 }
+        c.awayBitrate = awayBitrate.map { min(max($0, 1_000_000), 200_000_000) }
         if remotePort != 0 && !(1024...65535).contains(remotePort) { c.remotePort = Self.defaultRemotePort }
         if VirtualDesktopSize.choice(virtualDesktopSize) == nil { c.virtualDesktopSize = VirtualDesktopSize.deviceChoice }
         if !VirtualDesktopSize.rateAllowed(virtualDesktopHz) { c.virtualDesktopHz = 0 }
@@ -393,7 +397,8 @@ package struct HostConfig: Equatable, Sendable {
     }
 
     /// What differs from `new`, for the log: "frame rate limit 120 → 60 fps, bitrate 15 → 8 Mbps
-    /// per 60 fps, Retina → points, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina, speed
+    /// per 60 fps, Retina → points, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina (or "away
+    /// bitrate 4 Mbps → as Quality", "away points → as Resolution" for one given up), speed
     /// off → on, virtual display off → on, direct wireless off → on, remote access off → on, remote
     /// port 7455 → 7460, internet access off → on, require pairing on → off, share clipboard on → off,
     /// clipboard images on → off, send audio off → on, lock when the last device leaves off → on, its display off with the lock on → off, lock
@@ -409,8 +414,14 @@ package struct HostConfig: Equatable, Sendable {
         if maxFPS != new.maxFPS { parts.append("frame rate limit \(maxFPS) → \(new.maxFPS) fps") }
         if bitrate != new.bitrate { parts.append("bitrate \(Self.mbps(bitrate)) → \(Self.mbps(new.bitrate)) Mbps per 60 fps") }
         if captureScale != new.captureScale { parts.append("\(scaleName(captureScale)) → \(scaleName(new.captureScale))") }
-        if awayBitrate != new.awayBitrate { parts.append("away bitrate \(Self.mbps(awayBitrate)) → \(Self.mbps(new.awayBitrate)) Mbps per 60 fps") }
-        if awayCaptureScale != new.awayCaptureScale { parts.append("away \(scaleName(awayCaptureScale)) → \(scaleName(new.awayCaptureScale))") }
+        if awayBitrate != new.awayBitrate {
+            let was = awayBitrate.map(Self.mbps)
+            if let now = new.awayBitrate { parts.append("away bitrate \(was ?? "as Quality") → \(Self.mbps(now)) Mbps per 60 fps") }
+            else { parts.append("away bitrate \(was ?? "?") Mbps → as Quality") }
+        }
+        if awayCaptureScale != new.awayCaptureScale {
+            parts.append("away \(awayCaptureScale.map(scaleName) ?? "as Resolution") → \(new.awayCaptureScale.map(scaleName) ?? "as Resolution")")
+        }
         if prioritizeSpeed != new.prioritizeSpeed { parts.append("speed \(onOff(prioritizeSpeed)) → \(onOff(new.prioritizeSpeed))") }
         if virtualDisplay != new.virtualDisplay { parts.append("virtual display \(onOff(virtualDisplay)) → \(onOff(new.virtualDisplay))") }
         if directWireless != new.directWireless { parts.append("direct wireless \(onOff(directWireless)) → \(onOff(new.directWireless))") }
@@ -470,17 +481,31 @@ package struct HostConfig: Equatable, Sendable {
             parts.append("apps on the virtual desktop \(onOff(virtualDesktopApps)) → \(onOff(new.virtualDesktopApps))")
         }
         if shareFiles != new.shareFiles { parts.append("share files \(onOff(shareFiles)) → \(onOff(new.shareFiles))") }
-        if filesFolder != new.filesFolder { parts.append("files folder \(filesFolder == nil ? "Downloads/Sill" : "another") → \(new.filesFolder == nil ? "Downloads/Sill" : "another")") }
+        if filesFolder != new.filesFolder { parts.append("files folder \(filesFolder == nil ? "Downloads/Ship" : "another") → \(new.filesFolder == nil ? "Downloads/Ship" : "another")") }
         if virtualDesktopWait != new.virtualDesktopWait {
             parts.append("virtual desktop kept after no device shows it \(virtualDesktopWait.rawValue) → \(new.virtualDesktopWait.rawValue) s")
         }
         return parts.isEmpty ? "no change" : parts.joined(separator: ", ")
     }
 
-    /// The quality the pipeline runs (docs/remote-bundle-plan.md §5.4): the away pair while every
-    /// connected device is away (`away`), else the home one.
+    /// The quality the pipeline runs (docs/remote-bundle-plan.md §5.4): `bitrate` and `captureScale`,
+    /// or a separate away value in place of either while every connected device is away (`away`).
     package func effective(away: Bool) -> (bitrate: Int, captureScale: CGFloat) {
-        away ? (awayBitrate, awayCaptureScale) : (bitrate, captureScale)
+        away ? (awayBitrate ?? bitrate, awayCaptureScale ?? captureScale) : (bitrate, captureScale)
+    }
+
+    /// The Mac's one Quality, in its menu and in Settings: what a device's stream really runs at (each
+    /// comes through Tailscale, so away). A pick here is for every connection from then on: it takes the
+    /// place of a separate away value, which until then was kept and shown.
+    package var quality: Int {
+        get { effective(away: true).bitrate }
+        set { bitrate = newValue; awayBitrate = nil }
+    }
+
+    /// The Mac's one Resolution, as `quality`: 2 is Retina, 1 is Standard.
+    package var resolution: CGFloat {
+        get { effective(away: true).captureScale }
+        set { captureScale = newValue; awayCaptureScale = nil }
     }
 
     /// "15", or "8.5" for a bitrate that is not whole megabits.

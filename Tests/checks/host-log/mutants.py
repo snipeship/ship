@@ -8,13 +8,13 @@ os.makedirs(OUT, exist_ok=True)
 SRC = os.path.join(ROOT, "Sources/SillHost/HostLog.swift")
 orig = open(SRC).read()
 MUTANTS = [
-    ("A1 the file not opened for appending (each Sill writes at a place of its own, as before 2026-11-14)",
+    ("A1 the file not opened for appending (each Ship writes at a place of its own, as before 2026-11-14)",
      "O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC", "O_WRONLY | O_CREAT | O_CLOEXEC"),
-    ("A2 a file another Sill moved aside, or a deleted one, not noticed",
+    ("A2 a file another Ship moved aside, or a deleted one, not noticed",
      "if let handle, !Self.same(handle.fileDescriptor, url.path) {", "if let handle, handle.fileDescriptor < 0 {"),
     ("A3 the same file judged by its volume alone",
      "return open.st_dev == named.st_dev && open.st_ino == named.st_ino", "return open.st_dev == named.st_dev"),
-    ("A4 the file's length counted from this Sill's lines alone",
+    ("A4 the file's length counted from this Ship's lines alone",
      "size = (try? handle.offset()) ?? size + UInt64(data.count)", "size += UInt64(data.count)"),
     ("R1 a file past 10 MB never moved aside while running",
      "        handle = nil\n        moveAside()\n        reopen()", "        handle = nil\n        reopen()"),

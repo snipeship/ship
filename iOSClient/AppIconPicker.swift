@@ -9,8 +9,7 @@ import UIKit
 /// (rendered by Icon Composer's own tool, Scripts/app-icon-previews.sh; AppIconChoice.previewImageName says why only
 /// that look). A tap asks iOS for that icon (`UIApplication.setAlternateIconName`), and iOS confirms the change with
 /// its own alert; nothing else changes it. The original comes first, in the first category, one tap away in any
-/// session (Settings is a session's, so only while a Mac is connected; the footnote says so). In this device's part of
-/// Settings, beside the version (HostSettingsPanel's `appIcon`, which gives it the group's title and footnote).
+/// session. It is Settings' App icon page (HostSettingsPanel).
 ///
 /// DEBUG `-SillAppIcon <choice>|<name>` (a choice's raw value: original, community, windowsill, retroBlue, …):
 /// the harness's stand-in for iOS's alternate icon name (an unknown name too, as iOS could hand one back), so a
@@ -40,13 +39,16 @@ struct AppIconPicker: View {
         AppIconChoice.offered(supportsAlternateIcons: UIApplication.shared.supportsAlternateIcons)
     }
 
+    /// The icon the Home Screen shows now, for the row that opens the picker.
+    static var shown: AppIconChoice { AppIconChoice.current(alternateIconName: currentName()) }
+
     var body: some View {
         let current = AppIconChoice.current(alternateIconName: name)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(AppIconChoice.Category.allCases.enumerated()), id: \.element) { i, category in
                 if i > 0 {
-                    // The rows' own divider (HostSettingsPanel's RowDivider): a hairline from the words' inset.
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 14)
+                    // The rows' own hairline (HostSettingsPanel's Rows), from the words' inset.
+                    Rectangle().fill(Color.white.opacity(0.09)).frame(height: 0.5).padding(.leading, 18)
                 }
                 shelf(category, current: current)
             }
@@ -56,9 +58,9 @@ struct AppIconPicker: View {
                     Text(AppIconChoice.Copy.failed)
                 }
                 .font(.footnote)
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Palette.signal)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 18)
                 .padding(.bottom, 14)
             }
         }
@@ -88,7 +90,7 @@ struct AppIconPicker: View {
             Text(category.title)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 18)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 8) {
@@ -97,7 +99,7 @@ struct AppIconPicker: View {
                             .frame(width: column)
                     }
                 }
-                .padding(.horizontal, max(0, 14 - (column - side - 10) / 2))
+                .padding(.horizontal, max(0, 18 - (column - side - 10) / 2))
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

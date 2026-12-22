@@ -1,10 +1,16 @@
 #!/bin/bash
-# Builds Sill.app, the menu bar Mac host, from this SwiftPM package.
+# Builds Ship.app, the menu bar Mac host, from this SwiftPM package. (The app was called Sill until
+# 2026-12-21: its bundle ID, keychain names, environment variables and code still say so on purpose,
+# so permissions and pairings carry over.)
 #
-#   Scripts/make-app.sh                    .build/Sill.app, signed with your Apple Development identity
+#   Scripts/make-app.sh                    .build/Ship.app, signed with your Apple Development identity
 #   SILL_UNIVERSAL=1 Scripts/make-app.sh   …for Apple silicon and Intel Macs (arm64 and x86_64; #62)
-#   Scripts/make-app.sh --install          …then replace /Applications/Sill.app (a running copy quits first)
+#   Scripts/make-app.sh --install          …then quit a running Ship (its session ends) and replace /Applications/Ship.app
 #   Scripts/make-app.sh --install --open   …and launch it: Noah's one command after any change
+#
+# Without --install nothing that runs is touched: a build never quits, replaces or launches a running Ship. It says
+# what it will do before it does anything.
+#
 #   SILL_SIGN_IDENTITY='Developer ID Application: … (9B2KKVM937)' Scripts/make-app.sh --release
 #                                          (M6; refused unless HEAD carries the tag v‹version› and
 #                                          the signature is Developer ID; Scripts/release.sh --dry-run
@@ -67,6 +73,31 @@ fi
 
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Packaging/Info.plist)"
 
+# What is about to happen, before any of it does. Every running Mac copy, by its executable's path: Ship.app, or a
+# Sill.app from before the rename (the iOS Simulator's is flat, so it is none). On stderr, beside the errors.
+copies() { ps -axo comm= | grep -E '(/Ship\.app/Contents/MacOS/Ship|/Sill\.app/Contents/MacOS/Sill)$' || true; }
+here_app="$PWD/.build/Ship.app"
+running_now="$(copies)"
+{
+    echo "This builds .build/Ship.app."
+    if [ "$install" = 1 ]; then
+        if [ -n "$running_now" ]; then
+            echo "Then it QUITS the Ship that is running, which ends any session it is streaming:"
+            printf '%s\n' "$running_now" | sed 's/^/    /'
+        fi
+        echo "Then it replaces ${SILL_INSTALL_DIR:-/Applications}/Ship.app with this build. Permissions, paired devices and settings stay."
+    elif [ -n "$running_now" ]; then
+        echo "The Ship that is running stays as it is. To replace it, run this again with --install."
+    fi
+    if [ "$open_app" = 1 ]; then echo "Then it opens the installed app."; fi
+} >&2
+# A copy running from .build itself would lose its files to this build: macOS then no longer knows it as the app its
+# permissions were given to. --install quits it first; a plain build leaves it, and itself, alone.
+if [ "$install" = 0 ] && printf '%s\n' "$running_now" | grep -Fx "$here_app/Contents/MacOS/Ship" >/dev/null; then
+    echo "error: Ship is running from .build/Ship.app, which this build would replace. Quit it, or run this with --install." >&2
+    exit 1
+fi
+
 # SILL_UNIVERSAL=1: one Sill.app for Apple silicon and Intel Macs (#62), one build per architecture
 # joined with lipo. Not one `swift build --arch arm64 --arch x86_64`: that needs Xcode's XCBuild, and
 # the Command Line Tools alone must still build this. Each architecture has its own scratch path: in
@@ -87,8 +118,8 @@ else
     swift build -c release --product SillMenuBar
     bin="$(swift build -c release --product SillMenuBar --show-bin-path)"
 fi
-app=.build/Sill.app
-stage=.build/Sill.app.partial      # assembled aside, so a failed run never leaves half a bundle
+app=.build/Ship.app
+stage=.build/Ship.app.partial      # assembled aside, so a failed run never leaves half a bundle
 rm -rf "$stage"
 mkdir -p "$stage/Contents/MacOS" "$stage/Contents/Resources"
 # The executable, with the SDK it was compiled against recorded in it. SwiftPM links without
@@ -98,7 +129,7 @@ mkdir -p "$stage/Contents/MacOS" "$stage/Contents/Resources"
 # minos from the binary, sdk from the SDK in use. The signature this breaks is replaced below.
 minos="$(xcrun vtool -show-build "$bin/SillMenuBar" | awk '$1 == "minos" && !found { print $2; found = 1 }')"
 xcrun vtool -set-build-version macos "${minos:?vtool reported no deployment target for $bin/SillMenuBar}" \
-    "$(xcrun --sdk macosx --show-sdk-version)" -output "$stage/Contents/MacOS/Sill" "$bin/SillMenuBar"
+    "$(xcrun --sdk macosx --show-sdk-version)" -output "$stage/Contents/MacOS/Ship" "$bin/SillMenuBar"
 cp Packaging/Info.plist "$stage/Contents/Info.plist"
 build_number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$stage/Contents/Info.plist"
@@ -116,13 +147,13 @@ if [ "${SILL_RELEASE_NIGHTLY:-}" = 1 ]; then
 fi
 printf 'APPL????' > "$stage/Contents/PkgInfo"
 
-# The icon. Packaging/AppIcon.icon, the Icon Composer document both apps use (design/AppIcon.svg's
-# iMac and iPad in layers, so the system draws them in Liquid Glass; design/README.md), goes to
+# The icon. Packaging/AppIcon.icon, the Icon Composer document both apps use (the porthole
+# in layers, so the system draws it in Liquid Glass; design/README.md), goes to
 # actool, the compiler Xcode uses, which turns it into Assets.car (macOS 26+ masks and lights it)
 # plus an AppIcon.icns masked for macOS 14–15; a legacy .icns alone shows shrunk inside a grey tile
-# (seen on macOS 27). Sill for Mac keeps this one icon: the iOS app's alternate icons
-# (Packaging/AppIconCommunity.icon) are not compiled here. Without that document, Quick Look renders
-# design/AppIcon.svg, the flat original, as the one layer of a generated one. Cached in .build/icon
+# (seen on macOS 27). Ship for Mac keeps this one icon: the iOS app's alternate icons
+# (Packaging/AppIconClassic.icon) are not compiled here. Without that document, Quick Look renders
+# design/AppIcon.svg, Sill's flat icon, as the one layer of a generated one. Cached in .build/icon
 # until the SVG, that document or this script changes.
 icon_out="$PWD/.build/icon"   # absolute: actool resolves relative paths in its helper's directory, not ours
 if [ ! -f "$icon_out/compiled/Assets.car" ] || [ design/AppIcon.svg -nt "$icon_out/compiled/Assets.car" ] \
@@ -335,9 +366,10 @@ echo "Built $app, version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVers
 echo "  identity keychain: ${keychain_note:-login keychain}"
 codesign -d -r- "$app" 2>&1 | sed -n 's/^# *designated => /  designated requirement: /p; s/^designated => /  designated requirement: /p'
 
-dest="${SILL_INSTALL_DIR:-/Applications}/Sill.app"
+dest="${SILL_INSTALL_DIR:-/Applications}/Ship.app"
+old="${SILL_INSTALL_DIR:-/Applications}/Sill.app"      # this same app under its name until 2026-12-21
 if [ "$install" = 1 ]; then
-    # An iPad build of the iOS client installed on this Mac would also be a Sill.app: never replace
+    # An iPad build of the iOS client installed on this Mac would also be a Ship.app: never replace
     # anything that is not this app.
     if [ -e "$dest" ]; then
         existing="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dest/Contents/Info.plist" 2>/dev/null || true)"
@@ -346,16 +378,28 @@ if [ "$install" = 1 ]; then
             exit 1
         fi
     fi
-    # Quit a running Sill.app first. SIGTERM goes through HostShutdown, which puts a staged window
+    # Quit a running Ship.app first, or a Sill.app from before the rename: both would want the same port,
+    # keychain items and preferences. SIGTERM goes through HostShutdown, which puts a staged window
     # back. The pattern matches Mac bundles only: the iOS Simulator's Sill.app is flat, and
-    # `pkill -x Sill` would kill it too.
-    if pgrep -f 'Sill\.app/Contents/MacOS/Sill' >/dev/null; then
-        pkill -TERM -f 'Sill\.app/Contents/MacOS/Sill' || true
-        for _ in $(seq 1 50); do pgrep -f 'Sill\.app/Contents/MacOS/Sill' >/dev/null || break; sleep 0.1; done
+    # `pkill -x` by name would kill it too.
+    running='(Ship\.app/Contents/MacOS/Ship|Sill\.app/Contents/MacOS/Sill)( |$)'
+    if pgrep -f "$running" >/dev/null; then
+        pkill -TERM -f "$running" || true
+        for _ in $(seq 1 50); do pgrep -f "$running" >/dev/null || break; sleep 0.1; done
+        if pgrep -f "$running" >/dev/null; then
+            echo "error: the running Ship did not quit; $dest was not replaced. Quit it from its menu, then run this again." >&2
+            exit 1
+        fi
     fi
     rm -rf "$dest"
     ditto "$app" "$dest"
-    # One registered Sill: LaunchServices (the login item, `open -b`, Spotlight) must not pick the
+    # The installed Sill.app goes once Ship.app is in its place, only when it is this same app: a login
+    # item or Spotlight would otherwise start the old one beside it.
+    if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Contents/Info.plist" 2>/dev/null || true)" = "$bundle_id" ]; then
+        rm -rf "$old"
+        echo "Removed $old (the same app under its old name)"
+    fi
+    # One registered Ship: LaunchServices (the login item, `open -b`, Spotlight) must not pick the
     # copy in .build.
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PWD/$app" 2>/dev/null || true
     echo "Installed $dest"

@@ -2,6 +2,43 @@
 
 Where everything is, file by file: CLAUDE.md's "Layout" until 2026-11-18, moved here word for word.
 Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-AND-RUN.md.
+The product is Ship since 2026-12-21 (CLAUDE.md): "Sill" and "Sill.app" below are the same two apps, and every
+file, type and target keeps its name.
+
+## Ship's own files (2026-12-21)
+
+What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/2026-12-21-ship.md says why.
+- `ShipTheme.swift` — the look in one place: `Palette`, `ShipGlass` with `shipGlass` (a control) and `shipPlate`
+  (what holds others), `shipTitle`, the two button styles (`.shipPrimary`, one a screen, and `.shipSecondary`) and
+  `ShipRoundButton`. Paint only: frames, hit areas and held keys stay the caller's.
+- `SeaScene.swift` — the view through the porthole, drawn once a size: `SeaScene`, `SeaTime` (dawn, day, dusk or
+  night by the device's clock), `Porthole` and `PortholeRim`. The icon is the same scene (`Packaging/AppIcon.icon`).
+- `AmbientBackdrop.swift` — what the stream's glass sits on: a small, still blur of the streamed window under sea
+  blue, made once a window and never from the live video.
+- `LaunchSplash.swift` — a cold launch's first second: the porthole finds its level and opens onto the home screen,
+  or the Mac. A cover only: nothing waits for it, a tap ends it, and it is a fade under Reduce Motion.
+- `LaunchConnect.swift` — opening Ship goes to the Mac it last showed (`Sill.connectAtLaunch`, on unless turned
+  off). Pure.
+- `HomeLayout.swift`, `HomePolicy.swift`, `HomePieces.swift`, `HomeSettings.swift` — the screens before a Mac is on
+  screen: where each part goes in each of the Duo's poses (pure), what is said of each Mac (pure), the pieces they
+  share, and the Settings that need no session.
+- `TailnetPolicy.swift` — Ship's own place on the tailnet as rules and words: `TailnetState`, `TailnetPath`,
+  `TailnetMac`. Pure, no Tailscale code.
+- `TailnetNode.swift` — the one object that talks to Tailscale's library: `state`, `macs`, `path`, `isAvailable`,
+  `connect()`, `signOut()`, `retry()`. The app builds without the library, and then no screen offers it.
+- `TailscaleScreens.swift` — the first run and Tailscale's steps: connect, sign in, wait for approval, sign in again,
+  choose a Mac.
+- `LaptopDeck.swift` (the view, and the one UIKit view that takes the touches), `LaptopDeckLayout.swift` (every key's
+  place, pure), `LaptopDeckKeys.swift` (what the keys send, pure), `LaptopDeckPaint.swift` (plate, caps, trackpad inset)
+  and `LaptopDeckDebug.swift` (DEBUG) — the lower half of the half-folded iPhone Duo as a laptop's keyboard and
+  trackpad; `Tests/checks/laptop-deck`.
+- `Tailscale/` — the Go side: `tsbridge/` (one node, its state handed to the app to keep, and 127.0.0.1 ports that each
+  carry one connection to one port of one Mac), `bridge/` (its C surface), `go.mod` (the pinned version), `tags` (what
+  the build leaves out, log upload among it) and `test.sh` (two nodes against a control server on 127.0.0.1; no login).
+- `Scripts/build-tailscale.sh` — builds that library for the iPhone; the result is git-ignored.
+- `Scripts/add-ios-file.py` — puts new Swift files of `iOSClient/` in the Xcode project (the four entries each).
+
+## Everything else
 
 - `Package.swift` — SwiftPM. Products: `StreamProtocol` (shared wire format,
   iOS + macOS), `SillAudio` (the sound's shared code, iOS + macOS), `SillHost` (the CLI, target `SillHostCLI`) and `SillMenuBar`
@@ -152,10 +189,11 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   `ClientStats.recording` into its `HostStatus` device, the log's lines by
   `RecordingNotice`, `recordings` in every window list), and writes `HostStatus`),
   `HostConfig` (the knobs: maxFPS, captureScale, bitrate per 60 fps, the
-  away pair awayBitrate and awayCaptureScale, prioritizeSpeed, virtualDisplay,
+  separate away pair awayBitrate and awayCaptureScale (nil: none; `quality` and `resolution` are what streams, and set
+  it for every connection), prioritizeSpeed, virtualDisplay,
   directWireless, remoteAccess, remotePort, internetAccess, requirePairing,
   sendAudio, shareClipboard, shareClipboardImages; `standard` is the CLI's values, `app` Sill.app's
-  defaults, the same with the virtual display and Send Audio on (2026-10-27); `effective(away:)`), `HostClipboard` (the clipboard's host side: who
+  defaults, the same with the virtual display, Send Audio (2026-10-27) and Remote Access on; `effective(away:)`), `HostClipboard` (the clipboard's host side: who
   subscribed, the look at the pasteboard's change count four times a second
   while one has and macOS allows every read, a device's text or image written
   `.currentHostOnly` with this launch's marker and passed to the others, one
@@ -173,7 +211,7 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   _LOG, _FREE, _PICK and _OFFER) and
   `FileStore` (Downloads › Sill and its hidden staging folder, quarantine,
   `renamex_np(RENAME_EXCL)`; `Tests/checks/file-store`),
-  `AwayPolicy` (who counts as away, when the away quality is the target, its
+  `DisconnectNotice` (Disconnect's goodbye; pure, `Tests/checks/mac-app`), `AwayPolicy` (who counts as away, when the away quality is the target, its
   two lines; pure, `Tests/checks/away-quality`), `LinkJudge` (each device's
   link judged once a second from the sweep: fine, behind, stalled, the carried
   rate, the suggestion, the host's lines, and which restarts judge afresh
@@ -683,11 +721,15 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   wherever it runs from, or the bare binary, the one test host; pure but for its reader,
   `Tests/checks/test-host`),
   `HostSettings` (UserDefaults; the presets are StreamProtocol's
-  `QualityPreset`), `StatusItemController` (+ `MenuBuilder`), `StatusText`
-  (all status copy; the Virtual Desktop's card row and menu subtitle from VirtualDesktopWords), `StatusCard`,
-  `StatusGlyph`, `SettingsWindow` (its height capped to the screen, issue #59; the fourth tab "Displays", raw
-  value `virtualDisplay`) + `SettingsPanes` (Displays' `VirtualDesktopSection`: the switch, Open apps on the Virtual
-  Desktop, Keep it after no device shows it (5 or 30 seconds, 2026-11-29; greyed while off), Resolution and
+  `QualityPreset`), `SavedAway` (a separate away quality chosen before Ship had one Quality, honoured where saved),
+  `MacState` (whether this Mac can be reached and what to do when it can't, the menu's first line, which of the four
+  glyphs shows), `LastSeen` (when a paired device was last here), `SettingsTab` (the four sections, and where a tab saved
+  before is now), `WelcomeRule` (what opens by itself at launch; the five pure, `Tests/checks/mac-app`),
+  `StatusItemController` (+ `MenuBuilder`: the menu as data), `StatusText` (the host's snapshot into those words),
+  `StatusGlyph` (the porthole, drawn in code), `WelcomeWindow` (once, for a new Mac),
+  `SettingsWindow` (its height capped to the screen, issue #59) + `SettingsPanes` (General and Streaming, and the
+  shared Footnote with Learn More, Warning and StateSymbol; Streaming's `VirtualDesktopSection`: the switch and, while
+  it is on, Open apps on the Virtual Desktop, Keep it after no device shows it (5 or 30 seconds, 2026-11-29), Resolution and
   Refresh Rate from VirtualDesktopSize's choices, Resolution's Custom… (part B, 2026-11-25: a width and a height in
   pixels, Retina, a rate of 24 to 120 Hz, refused with VirtualDesktopBudget's sentence over the largest budget among
   the devices this Mac knows, each known device's line, this Mac's encoder's note), its status, Try Again for the
@@ -695,20 +737,18 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   `SettingsWindowFit` (how tall Settings may be on its screen and where it
   goes; pure, `Tests/checks/settings-window`), `Permissions` (Screen Recording, Accessibility, the clipboard's
   answer, System Audio Recording and Removable Volumes, read on demand), `RemovableVolumesPermission` (Removable Volumes' row in Settings ›
-  Permissions in each of macOS's answers, and the files section's warning while it is refused; pure,
+  Privacy in each of macOS's answers, and the files section's warning while it is refused; pure,
   `Tests/checks/permission-rows`) + `RemovableVolumesAccess` (its reader: TCC.framework's preflight, which never
   prompts; `unknown` where it is not found), `LoginItem`,
   `LogWindow`, `MainMenu` (key
   equivalents), `DebugHooks`, `AppLog` (its print shadow), `DevicesPane`
-  (Settings › Devices: Require pairing, Show the pairing window to screen
-  sharing, Darken this Mac's screen with its two switches, Accessibility's
-  warning, Hide the pointer too and Stay dark after the last device leaves, Lock
-  this Mac when the last device leaves with its two switches, the
-  paired devices, Remove and rename), `RemoteAccessPane`
-  (Settings › Remote Access), `PairDeviceWindow` (the QR code and the typed
+  (Settings › Devices: whether this Mac can be reached, Let devices connect, the Tailscale address, the firewall's line,
+  the paired devices with when each was last here, Remove and rename, and under More the port, the name and sleep),
+  `PrivacyPane` (Settings › Privacy: the permissions, Darken this Mac's screen and Lock this Mac when the last device
+  leaves with their rows, the off-console view, Show the pairing window to screen sharing), `PairDeviceWindow` (the QR code and the typed
   code; the window a device's ask opens, and the cable notice),
   `PairingWindowSharing` (whether screen sharing shows that window: hidden
-  unless Settings › Devices' switch is on, whoever opened it, and the
+  unless Settings › Privacy's switch is on, whoever opened it, and the
   window's `NSWindow.SharingType` for each, `.none` or `.readOnly`; issue #108;
   pure, `Tests/checks/pairing-sharing`), `PairingWindowAddress` (the address that window gives to type:
   Tailscale's name and IPv4 first, another VPN's IP only under this network's
@@ -757,9 +797,10 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   in only with `embedded.provisionprofile`, the Developer ID profile, which is
   git-ignored; docs/keychain-plan.md), and `ExportOptions-appstore.plist`, how
   the iOS app's archive is exported for App Store Connect. `AppIcon.icon`, the
-  original icon as an Icon Composer document (Liquid Glass; both apps' primary
-  icon, make-app.sh's and the iOS project's, A1C0/F1C0), and the iOS app's ten
-  alternates, each `AppIcon<Name>.icon`: the community's, `AppIconCommunity.icon` and
+  porthole as an Icon Composer document (Liquid Glass; both apps' primary
+  icon, make-app.sh's and the iOS project's, A1C0/F1C0), and the iOS app's eleven
+  alternates, each `AppIcon<Name>.icon`: Sill's own icon until 2026-12-21, `AppIconClassic.icon`
+  (A1CD/F1CD); the community's, `AppIconCommunity.icon` and
   `AppIconCommunity2.icon` (grub-basket's two from #386, A1C1/F1C1 and A1C5/F1C5) and
   `AppIconWindowsill.icon` (joannou's, #430, A1C4/F1C4); Sill's own, `AppIconIPadDesktop`,
   `AppIconLaptopFold`, `AppIconGlassPhone`, `AppIconRetroBlue`, `AppIconRetroSunshine`,
@@ -1358,8 +1399,8 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   them, CFBundleShortVersionString and CFBundleVersion cleaned: "Sill 0.6.2 (1400)", spoken "Sill version 0.6.2,
   build 1400"; pure, `Tests/checks/version-label`; pbxproj AE01/FE01; `VersionLine` in ContentView.swift shows it,
   with Copy on a long press, at the bottom of the connect screen's footer and as the Settings panel's last line),
-  `AppIconChoice` (the Home Screen icon, the person's choice: the original, the primary, or one of ten alternates,
-  the community's three and Sill's own seven; their categories, Sill, Community, Devices, Retro and Playful; which
+  `AppIconChoice` (the Home Screen icon, the person's choice: Porthole, the primary, or one of eleven alternates,
+  Classic (Sill's), the community's three and Sill's other seven; their categories, Ship, Community, Devices, Retro and Playful; which
   shows for any name iOS keeps, what a tap asks; pure, `Tests/checks/app-icon`, which checks the project's icon
   wiring and the previews too; pbxproj A1C2/F1C2; docs/app-icons-plan.md) and `AppIconPicker` (Settings' App Icon
   group beside the version: a row of icons a category, each row scrolling sideways when they do not fit, each icon's
@@ -1444,14 +1485,29 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   Macs, when a key is made, when a key made is used; `Tests/checks/remote-rules`'
   `launch.swift`, #140),
   `RemoteDialPolicy` (pure: the dial order, a remembered address's second group,
-  what a failure means, `failed`, and `RemoteCopy`'s words), `RemoteConnector`, `StreamClient+Remote`
+  what a failure means, `failed`, and `RemoteCopy`'s words; the roads of a dial, the Tailscale app's
+  tunnel and Ship's own node, `steps`, `Tests/checks/tailnet`), `RemoteConnector`, `TailnetPolicy` (pure:
+  what Tailscale's library reports as a state, the page, the Macs, the words; `Tests/checks/tailnet`),
+  `TailnetNode` (the phone's own place on the tailnet: its life, Tailscale's sign-in page, the look on the
+  return to the foreground), `TailnetLibrary` (the library's calls, off the main thread; its keys in the
+  Keychain), `LaunchConnect` (pure: the Mac that opening Ship goes to; dialed by `StreamClient+Remote`'s
+  `connectAtLaunch`), `StreamClient+Remote`
   (pairing, remote dials, the reconnect order, links), `StreamClient+Home`
   (pairing at home: `DeviceTLS`, the one TLS builder for every connection to
   a Mac, the session gate at the first window list, the ask, the cable's
   proof-less ok, the proofs sent to a row, how a session at home ends;
-  pbxproj A601/F601), `AddMacCard` (the card, the fields, `EscapeKey`; the
-  home card for a row), `CodeScanner` (VisionKit),
-  `PairingOverlay` (Pair This iPad…), `GoodbyePolicy` (the words and the
+  pbxproj A601/F601), `AddMacCard` (Add a Mac, the
+  home card for a row, `PairingPanes`, which PairingOverlay shares, the fields,
+  `EscapeKey`, a link's question), `CodeScanner` (VisionKit),
+  `PairingOverlay` (Pair This iPad…). Before a Mac is on screen: `HomeLayout`
+  (pure: the stage and the deck of every pose, the Duo's first, nothing on its
+  fold; the horizon, the sun and the splash's porthole) and `HomePolicy` (pure:
+  which Mac stands first, what is said of each, the Tailscale capsule, the first
+  run's step), both `Tests/checks/home-screen`; `HomePieces` (the sea behind,
+  the panel, a Mac's picture, the buttons), `HomeSettings` (Ship's own Settings),
+  `TailscaleScreens` (the first run, Tailscale's steps, Choose your Mac),
+  `LaunchSplash` (the porthole over a cold launch's first second) and `SeaScene`;
+  `ConnectScreen` in ContentView draws home from them. Then `GoodbyePolicy` (the words and the
   reconnect after a session ends, a Mac's notice included; pure, checked with
   swiftc). The Mac's menus (docs/menu-bar-plan.md §7): `MacMenuState` (one
   connection's view: the top level, the menus asked for and the choices sent,
@@ -1460,7 +1516,7 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   `UIMenuElement`s for the iPad's bar and the button: uncached deferred
   elements, `UIAction` leaves with the Mac's shortcut as the subtitle, never a
   `UIKeyCommand` or `UICommand`), `SillAppDelegate` (`SillApp`'s
-  `@UIApplicationDelegateAdaptor`; only `buildMenu(with:)`) with `MacMenuBar`
+  `@UIApplicationDelegateAdaptor`; the launch of TailnetNode, and `buildMenu(with:)`) with `MacMenuBar`
   (where the Mac's menus go in the iPadOS 26 bar, once per build, every
   anchor looked up first), `MacMenuHub` (whose session the bar shows: the
   app's one window's while exactly one window scene is connected, none with
@@ -1592,14 +1648,14 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   under its group; what a launch or a change of style does,
   `previewPlan`: the list hides the pictures and keeps their files, tiles show
   them again, only the files of Macs no longer saved go; the picture's size,
-  `previewPixels`, 640 pixels wide at most, and `looksBlack`;
+  `previewPixels`, 1280 pixels wide at most, and `looksBlack`;
   `keepsDecodedPicture`; whether Disconnect asks the Mac for a keyframe
   first, `freshPicture`, every Mac whatever version it says; group names,
   `Sill.macGroups`, and the sections' order; a superseded record's group; the
   pictures' file names; pure, with KeyframeRecovery's spacing,
   `Tests/checks/connection-list`; pbxproj AF01/FF01). ConnectScreen draws them
-  (the switch beside the title, the tiles, a saved Mac's Group menu and New
-  Group…), StreamClient+Remote keeps them (`savePreview` with complete file
+  (the first Mac large, the rest as tiles or rows, a saved Mac's Group menu and New
+  Group…; Settings' Show Macs As is the switch), StreamClient+Remote keeps them (`savePreview` with complete file
   protection in Library/Caches/SillPreviews, `syncPreviews` at launch and at a
   change of style; only Remove Preview Picture and Forget delete a Mac's),
   and StreamClient takes the picture: the session's last keyframe with its
@@ -1666,6 +1722,11 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   required-reason API (file dates, disk space, `mach_absolute_time`) must add its category
   and reason there before the next upload. New files need their four pbxproj entries by hand.
   Swift 5 language mode.
+- `Tailscale/` — Tailscale's library for the iPhone app, a Go module of its own (its README): `tsbridge/`
+  (the node, its relay on 127.0.0.1, its state, and their end-to-end tests on this Mac alone, `test.sh`),
+  `bridge/` (the C calls; `ctest/` runs them), `module/` (the module map and the xcconfig that links it), `tags` (what is left
+  out), `NOTICES.txt` (the licences, in the app; `notices.sh`). `Scripts/build-tailscale.sh` builds it into
+  `Tailscale/build`, git-ignored; `iOSClient/Sill.xcconfig` includes that when it is there.
 - `docs/BRIEF.md` — product decisions, competition, scope, risks.
 - `docs/steps/` — what each piece of work did: one file per branch, release or finding,
   `<date>-<branch>.md` (the date its work began), written by the branch that does the work and by

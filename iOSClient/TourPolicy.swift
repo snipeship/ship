@@ -229,6 +229,8 @@ struct TourFeatures: Equatable {
     var virtualDesktopApps: Bool? = nil
     /// This session may send files and photos to the Mac now (FilePolicy.deviceOffers: `.yes` or `.busy`).
     var files = false
+    /// The iPhone Duo half-folded and upright: the keys are a whole keyboard (LaptopDeck), not the key row.
+    var laptopDeck = false
 }
 
 struct TourCopy: Equatable {
@@ -453,7 +455,7 @@ enum TourPolicy {
     }
 
     /// The crease of the Duo half-folded upright, its laptop pose: on iOS 27.1 the top of the fold's
-    /// real band; before it `ConnectLayout.topHalf`'s rule (taller than wide, 600 to 740 pt wide,
+    /// real band; before it `HomeLayout`'s rule (taller than wide, 600 to 740 pt wide,
     /// under 1100 pt tall), where it is the portrait layout's own split (DuoPosture.crease). Nothing
     /// of the tour crosses it.
     static func crease(_ screen: CGSize, _ fold: FoldInfo = .inferred) -> CGFloat? {
@@ -604,12 +606,12 @@ enum TourPolicy {
     static let openSettingsHint = "Closes this and opens Settings."
     /// Settings' tour group, this device's part, before the version: Take the Tour, then What's New.
     static let takeTourTitle = "Take the Tour"
-    static func takeTourHint(device: String) -> String { "Shows how to use Sill on this \(device)." }
+    static func takeTourHint(device: String) -> String { "Shows how to use Ship on this \(device)." }
     static let whatsNewTitle = "What’s New"
-    static let whatsNewHint = "Shows what Sill \(whatsNewRelease) adds."
+    static let whatsNewHint = "Shows what Ship \(whatsNewRelease) adds."
     /// Under the group, for both rows.
     static func takeTourFootnote(device: String) -> String {
-        "A short tour of Sill’s controls on this \(device), and what’s new in Sill \(whatsNewRelease)."
+        "A short tour of Ship’s controls on this \(device), and what’s new in Ship \(whatsNewRelease)."
     }
 
     /// The release What's New is about: its card's title and the Settings row's words. A release that
@@ -729,7 +731,7 @@ enum TourPolicy {
             // Its row's and its hint's own words (FullScreenPolicy.Copy), VoiceOver's way back for VoiceOver.
             if features.fullScreen {
                 let back = voiceOver ? "The \(FullScreenPolicy.Copy.action) action, or the escape gesture, brings them back." : FullScreenPolicy.Copy.hintLine
-                rows.append(row("arrow.up.left.and.arrow.down.right", [strong(FullScreenPolicy.Copy.rowTitle), plain(" hides Sill’s controls. " + back)]))
+                rows.append(row("arrow.up.left.and.arrow.down.right", [strong(FullScreenPolicy.Copy.rowTitle), plain(" hides the controls. " + back)]))
             }
             rows.append(row("xmark.circle", [strong("Disconnect"), plain(" is at the bottom of Settings.")]))
             rows.append(row("questionmark.circle", [strong(takeTourTitle), plain(" and "), strong(whatsNewTitle), plain(" are there too.")]))
@@ -753,7 +755,17 @@ enum TourPolicy {
             if layout == .phone, let on = features.arrowKeys {
                 rows.append(arrowKeysRow(on: on, voiceOver: voiceOver, in: "this row"))
             }
-            let subtitle = keysOnItsSide ? "On its side, Sill adds keys and a trackpad." : "Upright, Sill adds keys and a trackpad."
+            if features.laptopDeck {
+                let deck = voiceOver ? "The Large trackpad button puts the keyboard away for a larger trackpad."
+                                     : "The button beside the trackpad makes it larger and puts the keyboard away."
+                // Its caps say the whole words, as a Mac's do.
+                rows[0] = row("command", [strong("Command, option, control and shift"),
+                                          plain(voiceOver ? " stay on for the next key: command, then C, copies." : " stay on for the next key or click: tap command, then C, to copy.")])
+                rows.append(row("arrow.up.left.and.arrow.down.right", [plain(deck)]))
+                return TourCopy(title: "Keyboard and Trackpad", subtitle: firstOfRun ? "Half-folded, your \(device) is a laptop." : nil, rows: rows,
+                                hint: "Under the bar. The globe brings up the system keyboard.")
+            }
+            let subtitle = keysOnItsSide ? "On its side, Ship adds keys and a trackpad." : "Upright, Ship adds keys and a trackpad."
             let hint: String
             switch layout {
             case .landscape, .portrait: hint = "Below the bar: the row of keys, then the trackpad."
@@ -761,7 +773,7 @@ enum TourPolicy {
             }
             return TourCopy(title: "Keys and Trackpad", subtitle: firstOfRun ? subtitle : nil, rows: rows, hint: hint)
         case .whatsNew:
-            return TourCopy(title: "What’s New in Sill \(whatsNewRelease)", subtitle: nil,
+            return TourCopy(title: "What’s New in Ship \(whatsNewRelease)", subtitle: nil,
                             rows: whatsNewRows(mac: mac, device: device, voiceOver: voiceOver, features: features), hint: settingsHint)
         }
     }
@@ -797,7 +809,7 @@ enum TourPolicy {
         case false?:
             rows.append(row("rectangle.dashed", [strong(vd), plain(", in Settings, makes this \(device) another screen for \(mac).")]))
         case nil:
-            rows.append(row("rectangle.dashed", [strong(vd), plain(": update Sill on \(mac) to make this \(device) another screen for it.")]))
+            rows.append(row("rectangle.dashed", [strong(vd), plain(": update Ship on \(mac) to make this \(device) another screen for it.")]))
         }
         let newMac = f.virtualDesktop != nil
         // Touch Mode (#178): a touch on the picture, which VoiceOver has no way to make.
@@ -822,11 +834,11 @@ enum TourPolicy {
         }
         // App Icon (#390): where iOS can change it.
         if f.appIcon {
-            rows.append(row("app.badge", [strong(AppIconChoice.Copy.title), plain(", in Settings, changes Sill’s icon on this \(device).")]))
+            rows.append(row("app.badge", [strong(AppIconChoice.Copy.title), plain(", in Settings, changes Ship’s icon on this \(device).")]))
         }
         // Darkening the Mac's screen (#400): Sill for Mac's Settings › Devices. Last; set B's rows go before it.
         let darken = newMac
-            ? row("eye.slash", [strong("Darken"), plain(" \(mac)’s screen while you use it: Sill on \(mac), Settings › \(macDevicesTab).")])
+            ? row("eye.slash", [strong("Darken"), plain(" \(mac)’s screen while you use it: Ship on \(mac), Settings › \(macDevicesTab).")])
             : nil
         // Set B, where the five leave room: Start Recording (#284, every Mac), then Send Files and Send Photos (#391,
         // where this session may send).
@@ -845,12 +857,12 @@ enum TourPolicy {
     /// Settings' and Sill for Mac's names What's New gives, each as its own screen writes it; the check holds them
     /// to their sources' words (HostSettingsPanel's Touch Mode row, ModifierLock.Copy, RecordingPolicy.Copy, the Mac's
     /// SettingsWindow tabs), which this file does not compile with.
-    static let touchModeTitle = "Touch Mode"
+    static let touchModeTitle = "Touch mode"
     static let holdToLockTitle = "Hold to Lock Modifiers"
     /// ModifierLock.Copy.lockAction: a cap's accessibility action with the switch on.
     static let holdToLockAction = "Lock until released"
     static let startRecordingTitle = "Start Recording"
-    static let recordingsFolder = "Files › Sill Recordings"
+    static let recordingsFolder = "Files › Recordings"
     static let macDevicesTab = "Devices"
 
     /// Arrow Keys (PhoneKeyRow, #410), on the laptop card (`this row`, the one it lights) and What's New (`the

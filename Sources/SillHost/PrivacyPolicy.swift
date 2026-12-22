@@ -53,7 +53,7 @@ import StreamProtocol
 ///   the same and act on nothing: ScreenLocker's dry run says what it would do.
 ///
 /// Pure (Foundation, and StreamProtocol's DesktopDisplays and LockPolicy's Reading), checked with StreamProtocol's
-/// sources and LockPolicy.swift as one module (Tests/checks/privacy). `package` where Sill.app's Settings › Devices
+/// sources and LockPolicy.swift as one module (Tests/checks/privacy). `package` where Sill.app's Settings › Privacy
 /// reads it (its words, the status).
 package enum PrivacyPolicy {
     // MARK: The constants
@@ -137,7 +137,7 @@ package enum PrivacyPolicy {
         case failed(String)
     }
 
-    /// Settings › Devices' warning under the switch, while it is on: no display to type the password at (rule 10),
+    /// Settings › Privacy' warning under the switch, while it is on: no display to type the password at (rule 10),
     /// else the last lock Sill asked for that did not happen; nil for neither.
     package static func warning(on: Bool, noDisplay: Bool, failure: String?) -> String? {
         guard on else { return nil }
@@ -242,7 +242,7 @@ package enum PrivacyPolicy {
             nextDropped = dropped
         }
 
-        /// Wait before locking changed (Settings › Devices): the next departure's wait. A wait under way keeps its own, so
+        /// Wait before locking changed (Settings › Privacy): the next departure's wait. A wait under way keeps its own, so
         /// a change made at the Mac during one never locks it at once.
         mutating func setWait(_ wait: Double) {
             self.wait = wait
@@ -279,7 +279,7 @@ package enum PrivacyPolicy {
             if away { awaySeen = true }
         }
 
-        /// The switch changed (Settings › Devices). Off ends a wait under way; on starts none: only a departure with
+        /// The switch changed (Settings › Privacy). Off ends a wait under way; on starts none: only a departure with
         /// the switch on does.
         mutating func switched(_ on: Bool, at now: Double) -> [Action] {
             guard on != self.on else { return [] }
@@ -427,7 +427,7 @@ package enum PrivacyPolicy {
     // MARK: Every word
 
     package enum Words {
-        // Settings › Devices
+        // Settings › Privacy
         package static let toggle = "Lock this Mac when the last device leaves"
         /// The two switches under it, shown while it is on.
         package static let sleepToggle = "Turn off its display too"
@@ -449,10 +449,10 @@ package enum PrivacyPolicy {
                 + (unlockHere ? " Not when you unlocked it here at the Mac while one was connected: you’re at it." : "")
                 + " A paired device can unlock it again with your password."
         }
-        package static let noDisplayWarning = "This Mac has no display to show its lock screen on, so Sill won’t lock it: you couldn’t type its password from a device."
-        package static func failedWarning(_ why: String) -> String { "Sill couldn’t lock this Mac the last time: \(why)." }
-        package static let unavailableReason = "this version of macOS doesn’t let Sill lock it"
-        package static let stillUnlockedReason = "it was still unlocked \(seconds(PrivacyPolicy.lockConfirm)) after Sill asked"
+        package static let noDisplayWarning = "This Mac has no display to show its lock screen on, so Ship won’t lock it: you couldn’t type its password from a device."
+        package static func failedWarning(_ why: String) -> String { "Ship couldn’t lock this Mac the last time: \(why)." }
+        package static let unavailableReason = "this version of macOS doesn’t let Ship lock it"
+        package static let stillUnlockedReason = "it was still unlocked \(seconds(PrivacyPolicy.lockConfirm)) after Ship asked"
 
         // Sill.log
         /// `dry`: not Sill.app itself (`locksForReal`), which only says what it would do. `drop`: a dropped connection's
@@ -462,8 +462,8 @@ package enum PrivacyPolicy {
             "Privacy: Lock this Mac when the last device leaves is on: \(number(wait)) s after the last device leaves"
                 + (longer(drop, than: wait).map { " (\(number($0)) s after a dropped connection)" } ?? "")
                 + (onlyAway ? ", when one connected from away from home," : ",")
-                + " Sill locks this Mac" + (sleeps ? " and puts its display to sleep." : ".")
-                + (dry ? " A dry run here (only Sill.app itself locks a Mac): it says what it would do." : "")
+                + " Ship locks this Mac" + (sleeps ? " and puts its display to sleep." : ".")
+                + (dry ? " A dry run here (only Ship.app itself locks a Mac): it says what it would do." : "")
         }
         package static func lastLeft(_ grace: Double) -> String {
             "Privacy: the last device left; this Mac locks in \(number(grace)) s unless one connects again."
@@ -483,7 +483,7 @@ package enum PrivacyPolicy {
         package static let switchedOff = "Privacy: Lock this Mac when the last device leaves is off; this Mac won’t be locked."
         package static func locking(_ grace: Double) -> String { "Privacy: locking this Mac: the last device left \(number(grace)) s ago." }
         package static func lockUnderWay(_ grace: Double) -> String {
-            "Privacy: the last device left \(number(grace)) s ago; the lock Sill asked for before is still being confirmed."
+            "Privacy: the last device left \(number(grace)) s ago; the lock Ship asked for before is still being confirmed."
         }
         package static let lockedAndSleeps = "Privacy: this Mac is locked; its display sleeps."
         /// Turn off its display too off.
@@ -491,14 +491,14 @@ package enum PrivacyPolicy {
         package static let lockedDeviceBack = "Privacy: this Mac is locked; its display stays on for the device that connected meanwhile."
         package static let alreadyLocked = "Privacy: not locking this Mac: it is locked already."
         package static let notOnConsole = "Privacy: not locking this Mac: another user, or the login window, is on its screen."
-        package static let unknownReading = "Privacy: not locking this Mac: Sill can’t tell yet whether it is locked."
+        package static let unknownReading = "Privacy: not locking this Mac: Ship can’t tell yet whether it is locked."
         package static let noDisplay = "Privacy: not locking this Mac: it has no display to type its password at (issue #298)."
         package static func couldNotLock(_ why: String, sleeps: Bool) -> String {
             "Privacy: couldn’t lock this Mac (\(why))" + (sleeps ? "; its display sleeps instead." : ".")
         }
         package static let unavailableLog = "macOS has no SACLockScreenImmediate"
         package static let stillUnlockedLog = "it still read unlocked \(number(PrivacyPolicy.lockConfirm)) s later"
-        package static let quitting = "Privacy: Sill is quitting; this Mac won’t be locked."
+        package static let quitting = "Privacy: Ship is quitting; this Mac won’t be locked."
 
         // The dry run (ScreenLocker) of everything but Sill.app itself: the CLI, the bare binary, a test host
         package static let dryLock = "Privacy (dry run): would lock this Mac now; nothing is locked."

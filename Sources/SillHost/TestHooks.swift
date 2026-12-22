@@ -34,6 +34,8 @@ enum TestHooks {
         "SILL_TEST_FILES_DIR", "SILL_TEST_FILES_LOG", "SILL_TEST_FILES_FREE",
         // And the Mac's files to a device: a pick answered with these files (no Open panel), files offered on cue.
         "SILL_TEST_FILES_PICK", "SILL_TEST_FILES_OFFER",
+        // Disconnect, as the menu's click sends it, this many seconds after launch.
+        "SILL_TEST_DISCONNECT",
     ]
 
     /// One line for each such variable set on a host that does not honour them; nothing on a test
@@ -41,7 +43,7 @@ enum TestHooks {
     static func reportIgnored(testHost: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard !testHost else { return }
         for name in doorAndPairing where !(environment[name] ?? "").isEmpty {
-            print("\(name) ignored: only a test host takes it (one that does not advertise and is not Sill.app itself).")
+            print("\(name) ignored: only a test host takes it (one that does not advertise and is not Ship.app itself).")
         }
     }
 }

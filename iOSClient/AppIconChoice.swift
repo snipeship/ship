@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Home Screen icon of Sill for iPhone and iPad, the person's choice in Settings, beside the app's version
+/// The Home Screen icon of Ship for iPhone and iPad, the person's choice in Settings, beside the app's version
 /// (Noah, 2026-11-18; docs/app-icons-plan.md). Every icon is compiled into the app, an Icon Composer document
 /// in Packaging/ that the system draws in Liquid Glass: iOS changes an app's icon only to one its bundle
 /// declares (`UIApplication.setAlternateIconName`), so a choice is one of these cases, never a picture from
@@ -8,11 +8,10 @@ import Foundation
 /// selecting icons, let's have categories that you scroll through ideally"), `Category`'s, in its order, and
 /// each category's icons in this enum's order:
 ///
-/// - Sill: `original`, design/AppIcon.svg's iMac with the iPad tilted in front, `Packaging/AppIcon.icon`, the
-///   app's primary icon (ASSETCATALOG_COMPILER_APPICON_NAME, Sill for Mac's too): what a new install shows,
-///   and first in Settings, one tap away in any session. Settings is a session's, so with no Mac to connect to
-///   the icon stays as it is, the way back included (docs/app-icons-plan.md, "Defaults taken for Noah to
-///   confirm").
+/// - Ship: `original`, Porthole, the round pane with the sea behind it that the splash and the home screen show too:
+///   `Packaging/AppIcon.icon`, the app's primary icon (ASSETCATALOG_COMPILER_APPICON_NAME, Ship for Mac's too): what a
+///   new install shows, and first in Settings. Beside it `classic`, Sill's own icon until 2026-12-21,
+///   `Packaging/AppIconClassic.icon`: design/AppIcon.svg's iMac with the iPad tilted in front.
 /// - Community, each credited to its author by GitHub login: `community`, grub-basket's first design from
 ///   pull request #386, a window lifted out of a Mac into an iPhone on its side; `community2`, their second
 ///   from #386, an iPhone held open with a Mac and its keyboard on its screen; `windowsill`, joannou's from
@@ -26,13 +25,13 @@ import Foundation
 ///   plant; `pointAndTouch`, a pointer and a touch landing on the window.
 ///
 /// Each is an alternate icon (ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES lists them in this order) but the
-/// original. A later icon is one more case, its category, its document, its preview (Scripts/app-icon-previews.sh)
+/// porthole. A later icon is one more case, its category, its document, its preview (Scripts/app-icon-previews.sh)
 /// and its name in the project's alternates; Tests/checks/app-icon says which of
-/// them is missing. Sill for Mac keeps the original alone: macOS has no alternate icons for an app like it,
+/// them is missing. Ship for Mac keeps the porthole alone: macOS has no alternate icons for an app like it,
 /// and a signed app's own icon changes only by writing into its bundle.
 ///
 /// iOS keeps the alternate's name across launches and updates (`UIApplication.alternateIconName`). A name this
-/// build does not ship reads as the original, which iOS shows then, and choosing the original clears it. Each
+/// build does not ship reads as the porthole, which iOS shows then, and choosing the porthole clears it. Each
 /// change is the person's own tap, which iOS confirms with its alert; nothing here changes the icon by itself.
 /// App Review: the rule is the last sentence of guideline 2.3.8 (an app's icons, alternate ones included, alike
 /// enough not to confuse), with the Human Interface Guidelines' alternate app icons (each one closely related to
@@ -43,6 +42,7 @@ import Foundation
 /// Pure: Foundation only, checked in Tests/checks/app-icon.
 enum AppIconChoice: String, CaseIterable, Identifiable {
     case original
+    case classic
     case community
     case community2
     case windowsill
@@ -72,7 +72,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         /// The category's word, over its icons.
         var title: String {
             switch self {
-            case .sill: return "Sill"
+            case .sill: return "Ship"
             case .community: return "Community"
             case .devices: return "Devices"
             case .retro: return "Retro"
@@ -87,7 +87,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     /// The category it shows in.
     var category: Category {
         switch self {
-        case .original: return .sill
+        case .original, .classic: return .sill
         case .community, .community2, .windowsill: return .community
         case .ipadDesktop, .laptopFold, .glassPhone: return .devices
         case .retroBlue, .retroSunshine: return .retro
@@ -99,6 +99,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     var iconName: String {
         switch self {
         case .original: return "AppIcon"
+        case .classic: return "AppIconClassic"
         case .community: return "AppIconCommunity"
         case .community2: return "AppIconCommunity2"
         case .windowsill: return "AppIconWindowsill"
@@ -112,7 +113,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What `UIApplication.setAlternateIconName` takes for it: nil for the primary icon (the original), the
+    /// What `UIApplication.setAlternateIconName` takes for it: nil for the primary icon (the porthole), the
     /// icon's name for an alternate.
     var alternateIconName: String? { self == Self.standard ? nil : iconName }
 
@@ -122,7 +123,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 
     /// The image set in Assets.xcassets that Settings shows it with: its document as the system draws it in its
     /// Default look, rendered by Scripts/app-icon-previews.sh. Only the Default look: an app cannot read the Home
-    /// Screen's look, nor, while Sill's own screens are dark, whether the device is in Dark Mode (the screen's traits
+    /// Screen's look, nor, while Ship's own screens are dark, whether the device is in Dark Mode (the screen's traits
     /// stayed light and the window scene's dark in both modes: the harness's photos of 2026-11-29).
     var previewImageName: String { iconName + "Preview" }
 
@@ -131,22 +132,23 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         switch self {
         case .community, .community2: return "grub-basket"
         case .windowsill: return "joannou"
-        case .original, .ipadDesktop, .laptopFold, .glassPhone, .retroBlue, .retroSunshine, .houseplant,
-             .pointAndTouch: return nil
+        case .original, .classic, .ipadDesktop, .laptopFold, .glassPhone, .retroBlue, .retroSunshine,
+             .houseplant, .pointAndTouch: return nil
         }
     }
 
     /// Settings' word for it, under its picture.
     var title: String {
         switch self {
-        case .original: return "Original"
+        case .original: return "Porthole"
+        case .classic: return "Classic"
         case .community: return "Lifted"
         case .community2: return "Mac in Hand"
         case .windowsill: return "Windowsill"
         case .ipadDesktop: return "iPad Desktop"
         case .laptopFold: return "Laptop Fold"
         case .glassPhone: return "Glass Phone"
-        case .retroBlue: return "Sill Blue"
+        case .retroBlue: return "Classic Blue"
         case .retroSunshine: return "Sunshine"
         case .houseplant: return "Houseplant"
         case .pointAndTouch: return "Point and Touch"
@@ -156,13 +158,13 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     /// The credit under its word, "by grub-basket"; nil for Sill's own.
     var credit: String? { author.map { "by \($0)" } }
 
-    /// VoiceOver's words for it: "Original icon", "Lifted icon, by grub-basket".
+    /// VoiceOver's words for it: "Porthole icon", "Lifted icon, by grub-basket".
     var spoken: String { "\(title) icon" + (credit.map { ", \($0)" } ?? "") }
 
     // MARK: Which icon shows, and what a tap asks of iOS
 
     /// The choice the Home Screen shows, from iOS's alternate icon name (nil: the primary). A name none of these
-    /// choices has (an icon a later build added and this one lacks, or a test build's) reads as the original:
+    /// choices has (an icon a later build added and this one lacks, or a test build's) reads as the porthole:
     /// iOS shows the primary icon when the alternate is not in the bundle.
     static func current(alternateIconName name: String?) -> AppIconChoice {
         guard let name else { return standard }
@@ -178,7 +180,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     }
 
     /// What a tap on `choice` asks of iOS while its alternate icon name is `name`: nothing when that very icon is
-    /// set, else its name. Judged against the name itself, not the choice it reads as, so Original clears a name
+    /// set, else its name. Judged against the name itself, not the choice it reads as, so Porthole clears a name
     /// this build does not ship.
     static func request(_ choice: AppIconChoice, from name: String?) -> Request {
         choice.alternateIconName == name ? .none : .set(choice.alternateIconName)
@@ -200,15 +202,15 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         /// Under the categories: what the choice changes, and the way back, here while a Mac is connected
         /// (Settings is a session's), never "always".
         static func footnote(device: String) -> String {
-            "The icon Sill shows on this \(device)’s Home Screen. You can switch back to \(AppIconChoice.standard.title) here whenever you’re connected to a Mac."
+            "The icon Ship shows on this \(device)’s Home Screen. You can switch back to \(AppIconChoice.standard.title) here whenever you’re connected to a Mac."
         }
 
         /// A tile's hint for VoiceOver: what choosing it does, or that it shows already.
         static func hint(selected: Bool) -> String {
-            selected ? "Sill’s icon now." : "Changes Sill’s icon on the Home Screen to this one."
+            selected ? "Ship’s icon now." : "Changes Ship’s icon on the Home Screen to this one."
         }
 
         /// Under the categories, orange, when iOS did not change the icon.
-        static let failed = "Sill’s icon didn’t change. Try again in a moment."
+        static let failed = "Ship’s icon didn’t change. Try again in a moment."
     }
 }

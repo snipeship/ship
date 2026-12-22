@@ -63,7 +63,6 @@ struct PortraitMetrics {
     let barHeight: CGFloat
     let buttonWidth: CGFloat
     let buttonHeight: CGFloat
-    let buttonRadius: CGFloat
     let buttonIcon: CGFloat
     let buttonSpacing: CGFloat
 
@@ -88,7 +87,7 @@ struct PortraitMetrics {
     /// The Laptop board at the inner display's 710×1000.
     static let regular = PortraitMetrics(
         padTop: 12, padSide: 14, padBottom: 22, rowGap: 10,
-        barHeight: 78, buttonWidth: 64, buttonHeight: 58, buttonRadius: 16,
+        barHeight: 78, buttonWidth: 64, buttonHeight: 58,
         buttonIcon: 22, buttonSpacing: 3,
         thumbWidth: 92, thumbHeight: 58, thumbRadius: 9, thumbSpacing: 14, thumbPad: 10,
         thumbFade: 0.88, badge: 24,
@@ -98,7 +97,7 @@ struct PortraitMetrics {
     /// upright (Slide Over, a narrow Split View), as before the phone's arrangement.
     static let compact = PortraitMetrics(
         padTop: 10, padSide: 14, padBottom: 16, rowGap: 10,
-        barHeight: 62, buttonWidth: 56, buttonHeight: 50, buttonRadius: 14,
+        barHeight: 62, buttonWidth: 56, buttonHeight: 50,
         buttonIcon: 20, buttonSpacing: 3,
         thumbWidth: 80, thumbHeight: 50, thumbRadius: 8, thumbSpacing: 12, thumbPad: 6,
         thumbFade: 0.88, badge: 22,
@@ -111,7 +110,7 @@ struct PortraitMetrics {
         padTop: PhonePortraitLayout.underPicture, padSide: PhonePortraitLayout.side,
         padBottom: PhonePortraitLayout.bottom, rowGap: PhonePortraitLayout.rowGap,
         barHeight: PhonePortraitLayout.stripHeight, buttonWidth: 0,
-        buttonHeight: PhonePortraitLayout.buttonHeight, buttonRadius: 14,
+        buttonHeight: PhonePortraitLayout.buttonHeight,
         buttonIcon: 20, buttonSpacing: 3,
         thumbWidth: 80, thumbHeight: 50, thumbRadius: 8, thumbSpacing: 12,
         thumbPad: (PhonePortraitLayout.stripHeight - 50) / 2,
@@ -119,17 +118,12 @@ struct PortraitMetrics {
         capHeight: PhonePortraitLayout.capHeight, keyGap: PhonePortraitLayout.gap,
         keyRowGap: PhonePortraitLayout.gap, splitKeys: false, phone: true)
 
-    /// Row 1's symbols sit in a box this tall on the phone, so their labels share one line whatever
-    /// each symbol's height (the keyboard's is 15 pt, the gear's 21), as a tab bar's do; Aa's text
-    /// gets the same box (`TextScaleControl.iconBox`).
-    static let phoneIconBox: CGFloat = 24
-
     /// These metrics with the laptop pose's key row alone above the software keyboard (#215): its caps
     /// `caps` tall, the row's gaps between them, in one row.
     func keyboardRow(caps: CGFloat) -> PortraitMetrics {
         PortraitMetrics(padTop: padTop, padSide: padSide, padBottom: padBottom, rowGap: rowGap,
                         barHeight: barHeight, buttonWidth: buttonWidth, buttonHeight: buttonHeight,
-                        buttonRadius: buttonRadius, buttonIcon: buttonIcon, buttonSpacing: buttonSpacing,
+                        buttonIcon: buttonIcon, buttonSpacing: buttonSpacing,
                         thumbWidth: thumbWidth, thumbHeight: thumbHeight, thumbRadius: thumbRadius,
                         thumbSpacing: thumbSpacing, thumbPad: thumbPad, thumbFade: thumbFade, badge: badge,
                         capHeight: caps, keyGap: DuoPosture.keyboardRowGap, keyRowGap: keyRowGap, splitKeys: false,
@@ -163,6 +157,8 @@ struct PortraitStreamScreen: View {
     /// Settings, the whole-screen pane `StreamScreen` owns and draws (see its `openSettings`): open lights
     /// the Settings button, which opens it.
     let settingsOpen: Bool
+    /// The tour lies over this screen: the laptop deck's keys are up and take no touch meanwhile.
+    var tourOpen = false
     let setSettings: (_ open: Bool, _ restoreKeyboard: Bool) -> Void
     /// The Menus pull-down opened and went (see `StreamScreen.menusOpened`).
     let menusOpened: () -> Void
@@ -198,7 +194,12 @@ struct PortraitStreamScreen: View {
     /// The hidden picture's Show Controls (HiddenPictureElement).
     var showChrome: () -> Void = {}
 
-    private var streamShape: RoundedRectangle { RoundedRectangle(cornerRadius: hidden ? 0 : 12, style: .continuous) }
+    /// What the laptop deck holds down, which the picture's and the trackpad's clicks go out with (`sendWithDeck`).
+    @StateObject private var deck = LaptopDeckModel()
+    /// The Apps list's search field has the keyboard.
+    @State private var drawerSearching = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The Duo's fold across this screen (StreamScreen, iOS 27.1): where the halves split.
     @Environment(\.duoFold) private var duoFold
     /// Where the software keyboard is: the laptop pose's key row goes above its glass (#215), and a phone's
@@ -244,13 +245,10 @@ struct PortraitStreamScreen: View {
         // screen to show them (full screen; the toggle, or nothing yet, in the row's place), #268.
         let keys = ModifierLock.keyRowOnScreen(upright: true, controlsHidden: hidden, rowDisplaced: standIn.map { $0.row == nil } ?? false)
         return ZStack(alignment: .topLeading) {
-            // The swipe in's preview draws the controls with the black they sit on and nothing of the picture's
-            // place (RevealCut.halves): the black only behind the controls' block, its top margin included.
-            if preview {
-                Color.black.placed(RevealCut.shown(RevealCut.halves(split), in: size), in: size)
-            } else {
-                Color.black
-            }
+            // The screen's backdrop is behind this (StreamScreen). The swipe in's preview, over the hidden picture,
+            // brings its own, and nothing of the picture's place (RevealCut.halves): only what is behind the
+            // controls' block, its top margin included.
+            if preview { previewBackdrop(RevealCut.shown(RevealCut.halves(split), in: size), in: size) }
 
             VStack(spacing: split.controls - half) {
                 // Full screen: the room, with no margin (the pane's padding is the room's place in this screen).
@@ -289,20 +287,26 @@ struct PortraitStreamScreen: View {
                     .transition(.opacity)
             }
 
-            // Same order as landscape: the dim goes over the stream so a tap with the drawer
-            // open closes the drawer instead of clicking the Mac. It covers both halves. Never in the swipe
+            // Same order as landscape: the tap area goes over the stream so a tap with the drawer
+            // open closes the drawer instead of clicking the Mac. It covers both halves but the window bar, which stays
+            // live as it does in every other layout. Never in the swipe
             // in's preview (nothing is open while the controls are hidden; nor is the picture's place drawn).
             if drawerOpen, !preview {
-                dim
+                let bar = split.controls + barTop
+                dim.placed(CGRect(x: 0, y: 0, width: size.width, height: bar), in: size)
+                dim.placed(CGRect(x: 0, y: bar + metrics.barHeight, width: size.width, height: max(0, size.height - bar - metrics.barHeight)), in: size)
 
+                // Hangs from just under the window bar, so the button that opened it stays visible. In the laptop pose the
+                // system keyboard covers all of that: while its search field has it, the list is on the upright half.
+                let raised = laptopPose && drawerSearching
                 drawer
-                    .frame(width: min(380, size.width - 44))
+                    .frame(width: min(380, size.width - 2 * metrics.padSide))
                     .frame(maxHeight: .infinity)
-                    .padding(.leading, 22)
-                    // Hangs from just under the window bar, so the button that opened it stays visible.
-                    .padding(.top, split.controls + metrics.padTop + metrics.barHeight + 8)
-                    .padding(.bottom, metrics.padBottom)
-                    .transition(.opacity)
+                    .padding(.leading, metrics.padSide)
+                    .padding(.top, raised ? 12 : split.controls + barTop + metrics.barHeight + 8)
+                    .padding(.bottom, raised ? size.height - half + 12 : metrics.padBottom)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: raised)
+                    .transition(AppDrawer.transition(reduceMotion: reduceMotion))
             }
         }
         // The laptop pose with the person's keyboard up: KeyboardFrameMonitor reads where its glass is after
@@ -328,7 +332,9 @@ struct PortraitStreamScreen: View {
     private func keyboardStandIn(_ size: CGSize, origin: CGPoint, split: DuoPosture.PortraitSplit) -> DuoPosture.KeyboardStandIn? {
         guard keyboardShown else { return nil }
         // What the window bar and the key row take from the controls' top.
-        let standard = metrics.padTop + metrics.barHeight + metrics.rowGap + metrics.keyBlockHeight
+        // The laptop deck is all keys down to its foot, so any keyboard leaves it no room.
+        let standard = laptopPose ? size.height - split.controls
+            : metrics.padTop + metrics.barHeight + metrics.rowGap + metrics.keyBlockHeight
         return DuoPosture.keyboardStandIn(size: size, fold: duoFold, controlsTop: split.controls,
                                           glass: keyboardGlass(size, origin: origin, split: split),
                                           standardRows: standard, sides: metrics.padSide,
@@ -369,11 +375,11 @@ struct PortraitStreamScreen: View {
     /// the keyboard away, as the row's Keyboard cap does. At the accessibility text sizes a long press shows
     /// it large, as a phone's bar buttons do.
     private var keyboardToggle: some View {
-        BarButton(open: true, width: DuoPosture.keyboardToggleSize, height: DuoPosture.keyboardToggleSize, radius: 11,
+        BarButton(open: true, width: DuoPosture.keyboardToggleSize, height: DuoPosture.keyboardToggleSize,
                   accessibilityLabel: "Hide the keyboard", action: { overlay.toggleKeyboard() }) {
             Image(systemName: "keyboard")
                 .font(.system(size: 20))
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(Palette.text)
         }
         .accessibilityShowsLargeContentViewer { Label("Keyboard", systemImage: "keyboard") }
     }
@@ -408,16 +414,79 @@ struct PortraitStreamScreen: View {
     }
     #endif
 
+    /// The laptop pose of the iPhone Duo's inner display: the lower half is a MacBook's (LaptopDeck).
+    private var laptopPose: Bool { duoFold.horizontalBand != nil && !metrics.phone }
+
+    /// From the controls' top to the window bar: closer in the laptop pose, whose deck wants the height for its keys.
+    private var barTop: CGFloat { laptopPose ? 2 : metrics.padTop }
+
     /// `hidden`: the key row alone or the toggle above the software keyboard stands in for them (#215).
+    @ViewBuilder
     private func controls(width: CGFloat, hidden: Bool = false) -> some View {
+        if laptopPose {
+            laptopControls(width: width, hidden: hidden)
+        } else {
+            halfControls(width: width, hidden: hidden)
+        }
+    }
+
+    /// The picture's and the trackpad's events on their way out: with whatever modifier a finger holds on the deck. As they
+    /// are in every other pose, where nothing is held in it.
+    private func sendWithDeck(_ event: InputEvent) { deck.carry(event).forEach { client.sendInput($0) } }
+
+    /// The laptop pose: the window bar on the deck's own metal, then the keyboard and the trackpad.
+    private func laptopControls(width: CGFloat, hidden: Bool) -> some View {
+        GeometryReader { geo in
+            let bar = barTop + metrics.barHeight
+            VStack(spacing: 0) {
+                windowBar(width: width - 2 * metrics.padSide)
+                    .padding(.top, barTop)
+                    .padding(.horizontal, metrics.padSide)
+                LaptopDeck(size: CGSize(width: geo.size.width, height: max(0, geo.size.height - bar)), plateAbove: bar,
+                           latched: $latched, locked: $locked,
+                           active: !hidden && !settingsOpen && !drawerOpen && !tourOpen && !preview,
+                           send: { client.sendFromKeyRow($0) },
+                           showSystemKeyboard: { overlay.toggleKeyboard() }, model: deck) { pad in
+                    if !preview {
+                        TrackpadView(send: { sendWithDeck($0) },
+                                     setPointer: { client.setOwnPointer($0, from: .trackpad) },
+                                     feed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) },
+                                     onFingers: { client.trackpadFingers($0) },
+                                     latched: latched,
+                                     onModifiersConsumed: { latched = ModifierLock.spent(locked: locked) },
+                                     locked: locked,
+                                     verticalSpan: pad.verticalSpan,
+                                     sendGesture: { client.sendGesture($0, fingers: $1) },
+                                     fingersSilent: { client.fingersSilent(strokeBeganAt: $0) },
+                                     typing: { [deck] in deck.keys.brushes(touchBegan: $0) })
+                            .tourTarget(.trackpad)
+                    }
+                }
+                // Its metal reaches up behind the bar.
+                .zIndex(-1)
+                .opacity(drawerOpen ? 0.35 : 1)
+                .tourTarget(.keys)
+            }
+        }
+    }
+
+    private func halfControls(width: CGFloat, hidden: Bool) -> some View {
         VStack(spacing: metrics.rowGap) {
             windowBar(width: width - 2 * metrics.padSide)
-            keyRow(.full, hidden: hidden)
-            trackpad(verticalSpan: nil)
+            // The open Apps list lies over them, and a tap beside it only closes it: they step back meanwhile.
+            underBar(hidden: hidden).opacity(drawerOpen ? 0.35 : 1)
         }
         .padding(.top, metrics.padTop)
         .padding(.horizontal, metrics.padSide)
         .padding(.bottom, metrics.padBottom)
+    }
+
+    /// Everything the lower half has under the window bar, filling what the bar leaves: the key row, then the trackpad
+    /// (in the laptop pose the deck instead: `laptopControls`).
+    @ViewBuilder
+    private func underBar(hidden: Bool) -> some View {
+        keyRow(.full, hidden: hidden)
+        trackpad(verticalSpan: nil)
     }
 
     /// The same Apps button and thumbnails as landscape, at the board's tighter size, with no
@@ -429,39 +498,42 @@ struct PortraitStreamScreen: View {
         let menusFit = MacMenuButton.fits(width: width, buttons: 5, buttonWidth: metrics.buttonWidth, gap: 12,
                                           thumbWidth: metrics.thumbWidth)
         return HStack(spacing: 12) {
-            appsButton()
+            appsButton().glassTray()
 
             windowStrip
                 .opacity(scaleOpen ? 0.2 : 1)      // the slider unfolds over the strip's end
                 .allowsHitTesting(!scaleOpen)
 
-            // The Mac's menus, as in the landscape bar: only while the Mac sent some.
-            if client.menus.hasMenus, menusFit {
-                MacMenuButton(client: client, width: metrics.buttonWidth, height: metrics.buttonHeight,
-                              radius: metrics.buttonRadius, iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
-                              onOpen: menusOpened, onClose: menusClosed)
+            HStack(spacing: 12) {
+                // The Mac's menus, as in the landscape bar: only while the Mac sent some.
+                if client.menus.hasMenus, menusFit {
+                    MacMenuButton(client: client, width: metrics.buttonWidth, height: metrics.buttonHeight,
+                                  iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
+                                  onOpen: menusOpened, onClose: menusClosed)
+                        .opacity(scaleOpen ? 0 : 1)
+                        .allowsHitTesting(!scaleOpen)
+                        .transition(.opacity)
+                }
+
+                TextScaleControl(scale: $textScale, open: $scaleOpen,
+                                 width: metrics.buttonWidth, height: metrics.buttonHeight,
+                                 pointsPerStep: 36, iconSpacing: metrics.buttonSpacing,
+                                 offered: client.textScaleOffersOff, available: client.textScaleSelectable,
+                                 unavailableHint: client.textScaleUnavailableHint)
+
+                desktopButton()
                     .opacity(scaleOpen ? 0 : 1)
                     .allowsHitTesting(!scaleOpen)
-                    .transition(.opacity)
+
+                settingsButton()
+                    .opacity(scaleOpen ? 0 : 1)
+                    .allowsHitTesting(!scaleOpen)
             }
-
-            TextScaleControl(scale: $textScale, open: $scaleOpen,
-                             width: metrics.buttonWidth, height: metrics.buttonHeight,
-                             radius: metrics.buttonRadius, pointsPerStep: 36,
-                             offered: client.textScaleOffersOff, available: client.textScaleSelectable,
-                             unavailableHint: client.textScaleUnavailableHint)
-
-            desktopButton()
-                .opacity(scaleOpen ? 0 : 1)
-                .allowsHitTesting(!scaleOpen)
-
-            settingsButton()
-                .opacity(scaleOpen ? 0 : 1)
-                .allowsHitTesting(!scaleOpen)
+            .glassTray(away: scaleOpen)
         }
         .frame(height: metrics.barHeight)
-        .animation(.easeOut(duration: 0.16), value: scaleOpen)
-        .animation(.easeOut(duration: 0.18), value: client.menus.hasMenus)
+        .animation(.smooth(duration: 0.2), value: scaleOpen)
+        .animation(.smooth(duration: 0.2), value: client.menus.hasMenus)
     }
 
     // MARK: A phone held upright
@@ -526,14 +598,10 @@ struct PortraitStreamScreen: View {
         let rows: [CGRect] = larger ? [lift.row1, lift.keys, lift.trackpad] : [lift.row1, lift.strip, lift.keys, lift.trackpad]
         let rects: [CGRect] = [hidden ? room : lift.frame(video: client.videoSize)] + rows
         return ZStack(alignment: .topLeading) {
-            // The swipe in's preview draws the rows with the black they sit on and nothing of the picture's place
-            // (RevealCut.phone): the black from the bottom of the picture's room down, so the gap above row 1
-            // stays as it is once they land; never from the pane at the video's shape.
-            if preview {
-                Color.black.placed(RevealCut.shown(RevealCut.phone(layout), in: layout.size), in: layout.size)
-            } else {
-                Color.black
-            }
+            // The screen's backdrop is behind this (StreamScreen). The swipe in's preview brings its own, and nothing
+            // of the picture's place (RevealCut.phone): from the bottom of the picture's room down, so the gap above
+            // row 1 stays as it is once they land; never from the pane at the video's shape.
+            if preview { previewBackdrop(RevealCut.shown(RevealCut.phone(layout), in: layout.size), in: layout.size) }
 
             // While the drawer is open VoiceOver skips what it dims (a double-tap there would reach
             // the Mac, where a tap only closes the drawer): row 1, then the drawer. The drawer covers
@@ -567,7 +635,7 @@ struct PortraitStreamScreen: View {
                 drawer
                     .modifier(AfterRow1(active: larger))
                     .placed(lift.drawer, in: layout.size)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.96, anchor: layout.largerPicture ? .bottomLeading : .center).combined(with: .opacity))
             }
         }
     }
@@ -586,8 +654,8 @@ struct PortraitStreamScreen: View {
 
             if menus {
                 MacMenuButton(client: client, width: layout.menus.width, height: layout.menus.height,
-                              radius: metrics.buttonRadius, iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
-                              iconBox: PortraitMetrics.phoneIconBox, onOpen: menusOpened, onClose: menusClosed)
+                              iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
+                              onOpen: menusOpened, onClose: menusClosed)
                     .opacity(scaleOpen ? 0 : 1)
                     .allowsHitTesting(!scaleOpen)
                     .transition(.opacity)
@@ -595,8 +663,8 @@ struct PortraitStreamScreen: View {
 
             TextScaleControl(scale: $textScale, open: $scaleOpen,
                              width: width, height: layout.row1.height,
-                             radius: metrics.buttonRadius, pointsPerStep: menus ? layout.rulerStepBesideMenus : layout.rulerStep,
-                             iconBox: PortraitMetrics.phoneIconBox, iconSpacing: metrics.buttonSpacing,
+                             pointsPerStep: menus ? layout.rulerStepBesideMenus : layout.rulerStep,
+                             iconSpacing: metrics.buttonSpacing,
                              offered: client.textScaleOffersOff, available: client.textScaleSelectable,
                              unavailableHint: client.textScaleUnavailableHint)
 
@@ -617,8 +685,9 @@ struct PortraitStreamScreen: View {
                 .opacity(scaleOpen ? 0 : 1)
                 .allowsHitTesting(!scaleOpen)
         }
-        .animation(.easeOut(duration: 0.16), value: scaleOpen)
-        .animation(.easeOut(duration: 0.18), value: menus)
+        .glassTray(away: scaleOpen)
+        .animation(.smooth(duration: 0.2), value: scaleOpen)
+        .animation(.smooth(duration: 0.2), value: menus)
     }
 
     /// Row 2: the thumbnails, and at the row's end, under Settings, the Menus button while the Mac
@@ -633,14 +702,15 @@ struct PortraitStreamScreen: View {
             windowStrip.frame(width: strip.width, height: strip.height)
             if menus {
                 MacMenuButton(client: client, width: layout.menus.width, height: layout.menus.height,
-                              radius: metrics.buttonRadius, iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
-                              iconBox: PortraitMetrics.phoneIconBox, onOpen: menusOpened, onClose: menusClosed)
+                              iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing,
+                              onOpen: menusOpened, onClose: menusClosed)
+                    .glassTray()
                     .offset(x: layout.menus.minX - layout.strip.minX, y: layout.menus.minY - layout.strip.minY)
                     .transition(.opacity)
             }
         }
         .frame(width: layout.strip.width, height: layout.strip.height, alignment: .topLeading)
-        .animation(.easeOut(duration: 0.18), value: menus)
+        .animation(.smooth(duration: 0.2), value: menus)
     }
 
     // MARK: Shared by both
@@ -665,10 +735,9 @@ struct PortraitStreamScreen: View {
 
     private func livePicturePane(measured: Bool, keys: Bool) -> some View {
         ZStack {
-            // Scaled and moved by the picture's zoom, inside the clip below.
-            ZoomedStreamView(client: client, zoom: zoom, videoSize: client.videoSize)
+            PanePicture(client: client, zoom: zoom, videoSize: client.videoSize, hidden: hidden, dimmed: drawerOpen)
             InputOverlay(videoSize: client.videoSize,
-                         send: { client.sendInput($0) },
+                         send: { sendWithDeck($0) },
                          setOwnPointer: { client.setOwnPointer($0, from: $1) },
                          proxy: overlay,
                          isKeyboardShown: $keyboardShown,
@@ -688,7 +757,7 @@ struct PortraitStreamScreen: View {
             // screen's Follow the Pointer link as the pad below does, with nothing to follow: no pinch reaches
             // the picture in Trackpad mode, and the mode's change gave back the whole picture (#327).
             if TouchMode.stored(touchModeRaw) == .trackpad {
-                TrackpadView(send: { client.sendInput($0) },
+                TrackpadView(send: { sendWithDeck($0) },
                              setPointer: { client.setOwnPointer($0, from: .trackpad) },
                              feed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) },
                              onFingers: { client.trackpadFingers($0) },
@@ -703,17 +772,14 @@ struct PortraitStreamScreen: View {
                              fingersSilent: { client.fingersSilent(strokeBeganAt: $0) })
             }
         }
-        // Full screen's letterbox is black, as a film's; the panel's own grey otherwise.
-        .background(hidden ? Color.black : Palette.panel)
-        // A locked Mac: its cover over the picture (LockedMac), under the link's line.
-        .overlay { LockedMacShade(client: client) }
+        // What the picture's place says while there is no picture (the first moments, a locked Mac), under the link's
+        // line.
+        .overlay { PictureCover(client: client, shape: PanePicture.shape(hidden: hidden)) }
         // A recording's count and light (#284), over the cover too: it records what the Mac sends.
-        .overlay { RecordingLight(client: client, linkLineShown: linkLine != nil) }
+        .overlay { OverPicture(videoSize: client.videoSize) { RecordingLight(client: client, linkLineShown: linkLine != nil) } }
         .overlay(alignment: .top) { LinkLineView(text: linkLine, lines: linkLineLines) }
         // Full screen: the picture as one element for VoiceOver, Switch Control and Voice Control.
         .overlay { HiddenPictureElement(hidden: hidden, mac: client.macName.isEmpty ? "The Mac" : client.macName, show: showChrome) }
-        .clipShape(streamShape)
-        .overlay(streamShape.strokeBorder(Color.white.opacity(hidden ? 0 : 0.09), lineWidth: 1))
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { if measured { onPanelSize($0) } })
         .tourTarget(.stream)
     }
@@ -739,9 +805,7 @@ struct PortraitStreamScreen: View {
     private func trackpad(verticalSpan: CGFloat?) -> some View {
         if preview {
             // The swipe in's preview: the well as it looks, no surface (its recognizers, the pointer's feed).
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Palette.trackpad)
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+            TrackpadWell()
         } else {
             liveTrackpad(verticalSpan: verticalSpan)
         }
@@ -761,15 +825,19 @@ struct PortraitStreamScreen: View {
             .tourTarget(.trackpad)
     }
 
-    private var drawer: some View { AppDrawer(client: client, drawerOpen: $drawerOpen) }
+    private var drawer: some View { AppDrawer(client: client, drawerOpen: $drawerOpen, searching: { drawerSearching = $0 }) }
 
-    /// The drawer's dim: a tap on it closes the drawer instead of clicking the Mac.
-    private var dim: some View {
-        Color.black.opacity(0.58)
-            .contentShape(Rectangle())
-            .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false } }
-            .accessibilityHidden(true)
-            .transition(.opacity)
+    /// Beside the drawer: a tap closes it instead of clicking the Mac.
+    private var dim: some View { DrawerDim { withAnimation(AppDrawer.motion) { drawerOpen = false } } }
+
+    /// The swipe in's preview: the part of the screen's backdrop its controls sit on, where the shown layout has it.
+    private func previewBackdrop(_ rect: CGRect, in size: CGSize) -> some View {
+        StreamBackdrop(client: client)
+            .frame(width: size.width, height: size.height)
+            .offset(x: -rect.minX, y: -rect.minY)
+            .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+            .clipped()
+            .placed(rect, in: size)
     }
 
     private func appsButton(width: CGFloat? = nil) -> some View {
@@ -777,7 +845,7 @@ struct PortraitStreamScreen: View {
                   accessibilityLabel: drawerOpen ? "Close the app list" : "Open the app list",
                   action: {
                       setSettings(false, false)
-                      withAnimation(.easeOut(duration: 0.18)) { drawerOpen.toggle() }
+                      withAnimation(AppDrawer.motion) { drawerOpen.toggle() }
                   })
     }
 
@@ -801,43 +869,20 @@ struct PortraitStreamScreen: View {
             .tourTarget(.settings)
     }
 
-    /// A bar button at the board's size, or at `width` (the phone's share of its row). On the phone
-    /// the symbol sits in a fixed box, so the five labels share one line, and the labels stay on one
-    /// line, shrinking a little before they would wrap (Bold Text at 320 pt); the row does not grow
-    /// with the text size, so at the accessibility sizes a long press shows the button large.
+    /// A bar button at the board's size, or at `width` (the phone's share of its row). Its word stays on one line,
+    /// shrinking a little before it would wrap (Bold Text at 320 pt); a phone's row does not grow with the text size, so
+    /// at the accessibility sizes a long press shows the button large.
     @ViewBuilder
     private func barButton(open: Bool, symbol: String, label: String, width: CGFloat? = nil,
                            accessibilityLabel: String, action: @escaping () -> Void) -> some View {
+        let button = BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
+                               accessibilityLabel: accessibilityLabel, action: action) {
+            BarLabel(symbol: symbol, label: label, open: open, iconSize: metrics.buttonIcon, spacing: metrics.buttonSpacing)
+        }
         if metrics.phone {
-            BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
-                      radius: metrics.buttonRadius, accessibilityLabel: accessibilityLabel,
-                      action: action) {
-                VStack(spacing: metrics.buttonSpacing) {
-                    Image(systemName: symbol)
-                        .font(.system(size: metrics.buttonIcon))
-                        .foregroundStyle(open ? Palette.accent : Palette.text)
-                        .frame(height: PortraitMetrics.phoneIconBox)
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(open ? Palette.accent : Palette.barLabel)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
-            .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
+            button.accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         } else {
-            BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
-                      radius: metrics.buttonRadius, accessibilityLabel: accessibilityLabel,
-                      action: action) {
-                VStack(spacing: metrics.buttonSpacing) {
-                    Image(systemName: symbol)
-                        .font(.system(size: metrics.buttonIcon))
-                        .foregroundStyle(open ? Palette.accent : Palette.text)
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(open ? Palette.accent : Palette.barLabel)
-                }
-            }
+            button
         }
     }
 }
@@ -984,17 +1029,40 @@ private extension View {
 
 // MARK: - Key row
 
-/// A key row cap that is held (HeldCap): dimmed while a finger is on it, and its press told as it
-/// begins and ends (the Button's own pressed state), so its key is down on the Mac from the touch to
+/// A key row cap's press. Lit at once as the finger lands, fading as it lifts; and for a cap that is held (HeldCap) its
+/// press told as it begins and ends (the Button's own pressed state), so its key is down on the Mac from the touch to
 /// the release. The Button's action (which also ends a press whose end was not told), the Large Content
-/// Viewer and the accessibility activation are the Button's, as for every other cap.
+/// Viewer and the accessibility activation are the Button's. Never a system glass style: those have a press of their own.
 private struct HeldCapStyle: ButtonStyle {
-    let pressed: (Bool) -> Void
+    var pressed: ((Bool) -> Void)? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.5 : 1)
-            .onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
+            .overlay {
+                KeyRow.capShape.fill(.white.opacity(configuration.isPressed ? 0.22 : 0))
+                    .animation(configuration.isPressed ? nil : .smooth(duration: 0.18), value: configuration.isPressed)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: configuration.isPressed) { _, isPressed in pressed?(isPressed) }
+    }
+}
+
+/// What a cap is made of: glass, tinted while its key is latched or its thing is showing. In a row that scrolls under a
+/// fade (`flat`) the caps are paint of the same look, since a fade over glass takes away what the glass sees.
+private struct CapSurface: ViewModifier {
+    let open: Bool
+    let flat: Bool
+
+    func body(content: Content) -> some View {
+        if flat {
+            content
+                .background(KeyRow.capShape.fill(open ? Palette.controlOpen : .white.opacity(0.13)))
+                .overlay(KeyRow.capShape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+        } else {
+            content
+                .background(KeyRow.capShape.fill(Palette.controlOpen.opacity(open ? 1 : 0)))
+                .glassEffect(ShipGlass.plate, in: KeyRow.capShape)
+        }
     }
 }
 
@@ -1037,6 +1105,7 @@ private enum Key {
 /// accessibility text sizes, whose long press shows the cap large (`capsHold`).
 private struct KeyRow: View {
     enum Keys { case full, phone }
+    static let capShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     let metrics: PortraitMetrics
     let keys: Keys
@@ -1112,14 +1181,17 @@ private struct KeyRow: View {
                     key(shown[index])
                 }
             } else {
-                VStack(spacing: metrics.keyRowGap) {
-                    ForEach(rows.indices, id: \.self) { row in
-                        HStack(spacing: metrics.keyGap) {
-                            ForEach(rows[row].indices, id: \.self) { index in
-                                key(rows[row][index])
+                // One container, so the caps' glass is drawn in one pass; no spacing, so no two ever flow together.
+                GlassEffectContainer(spacing: 0) {
+                    VStack(spacing: metrics.keyRowGap) {
+                        ForEach(rows.indices, id: \.self) { row in
+                            HStack(spacing: metrics.keyGap) {
+                                ForEach(rows[row].indices, id: \.self) { index in
+                                    key(rows[row][index])
+                                }
                             }
+                            .frame(height: metrics.capHeight)
                         }
-                        .frame(height: metrics.capHeight)
                     }
                 }
             }
@@ -1157,7 +1229,7 @@ private struct KeyRow: View {
                 action: { tap(key) }) {
                 Image(systemName: "keyboard")
                     .font(.system(size: 20))
-                    .foregroundStyle(keyboardShown ? Palette.accent : Palette.text)
+                    .foregroundStyle(Palette.text)
             }
         case .spotlight:
             cap(open: false, label: "Open Spotlight on the Mac", action: { tap(key) }) {
@@ -1216,20 +1288,13 @@ private struct KeyRow: View {
                                     held: ((Bool) -> Void)? = nil,
                                     action: @escaping () -> Void,
                                     @ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-        let base = Button(action: action) {
+        let button = Button(action: action) {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(shape.fill(open ? Palette.controlOpen : Palette.control))
-                .contentShape(shape)
+                .modifier(CapSurface(open: open, flat: keys == .phone && PhoneKeyRow.scrolls(arrowKeys: arrowKeys)))
+                .contentShape(Self.capShape)
         }
-        let button = Group {
-            if let held {
-                base.buttonStyle(HeldCapStyle(pressed: held))
-            } else {
-                base.buttonStyle(.plain)
-            }
-        }
+        .buttonStyle(HeldCapStyle(pressed: held))
         .accessibilityLabel(label)
         if keys == .phone, let largeContent {
             button.accessibilityShowsLargeContentViewer { Text(largeContent) }
@@ -1240,7 +1305,7 @@ private struct KeyRow: View {
 
     private func text(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Palette.text)
     }
 
@@ -1257,13 +1322,13 @@ private struct KeyRow: View {
                    largeContent: title, held: holdToLock && capsHold ? { modifierTouch(flag, down: $0) } : nil,
                    action: { tap(key) }) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(on ? Palette.accent : Palette.text)
+                .font(.system(size: 14, weight: on ? .semibold : .medium))
+                .foregroundStyle(Palette.text)
                 .overlay(alignment: .topTrailing) {
                     if isLocked {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(Palette.accent)
+                            .foregroundStyle(Palette.text)
                             .offset(x: 9, y: -6)
                             .accessibilityHidden(true)
                     }

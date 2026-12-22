@@ -109,7 +109,7 @@ struct DisplayWake {
 
     /// The name `pmset -g assertions` shows beside the UserIsActive assertion (IOPMLib.h: at most 128
     /// characters).
-    static let assertionName = "Sill: a device is using this Mac"
+    static let assertionName = "Ship: a device is using this Mac"
 
     /// The stats line's keys, each only in a second it happened: a declaration made, a test host's
     /// that was not, and a press held back on a display that read asleep (`pass`, on any host).

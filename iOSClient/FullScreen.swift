@@ -122,13 +122,18 @@ struct FullScreenEdges: UIViewRepresentable {
                 DispatchQueue.main.async { report(now) }
             }
             let frame = window.convert(window.bounds, to: screen.coordinateSpace)
-            let now = FullScreenPolicy.offered(window: frame, screen: screen.bounds)
+            var now = FullScreenPolicy.offered(window: frame, screen: screen.bounds)
+            #if DEBUG
+            // A photo at a pinned size (`-SillLayout`) hides the controls in a window that need not fill its screen.
+            let defaults = UserDefaults.standard
+            if defaults.bool(forKey: "SillFullScreen"), defaults.string(forKey: "SillLayout") != nil { now = true }
+            #endif
             guard now != covers else { return }
             covers = now
             #if DEBUG
             // Each change, with the frames that made it: on the first build Noah's iPad brought the controls back
             // by itself three times, a narrower window each time (docs/full-screen-plan.md, "The window").
-            print(String(format: "full screen: Sill's window %@ the screen: the window %.0f×%.0f at %.0f,%.0f on a screen %.0f×%.0f",
+            print(String(format: "full screen: Ship's window %@ the screen: the window %.0f×%.0f at %.0f,%.0f on a screen %.0f×%.0f",
                          now ? "fills" : "does not fill", frame.width, frame.height, frame.minX, frame.minY,
                          screen.bounds.width, screen.bounds.height))
             #endif
@@ -242,14 +247,13 @@ struct FullScreenHint: View {
                     .foregroundStyle(Palette.text)
                 Text(FullScreenPolicy.Copy.hintLine)
                     .font(.footnote)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(Palette.barLabel)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.bar.opacity(0.94)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .picturePlate(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .frame(maxWidth: 340, alignment: .leading)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .allowsHitTesting(false)

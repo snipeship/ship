@@ -93,7 +93,7 @@ final class PictureInPicture: NSObject {
         controller?.canStartPictureInPictureAutomaticallyFromInline = on
         holdSession(on || state.active)
         #if DEBUG
-        print("pip: " + (on ? "offered: iOS may take this window's picture into Picture in Picture as Sill leaves"
+        print("pip: " + (on ? "offered: iOS may take this window's picture into Picture in Picture as Ship leaves"
                             : "not offered") + (controller.map { " (possible \($0.isPictureInPicturePossible))" } ?? ""))
         if on { scheduleDebugStart() }
         #endif
@@ -343,7 +343,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         #if DEBUG
-        print("pip: the window's return button: Sill's interface restored")
+        print("pip: the window's return button: Ship's interface restored")
         #endif
         completionHandler(true)
     }

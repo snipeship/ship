@@ -65,20 +65,20 @@ config.sendAudio = audioFlag
 // `SillHost --off-console-view`: show this account while another user is on the screen, for this run
 // (docs/off-console-plan.md, issue #316): while another user's session, the login window or nobody holds
 // this Mac's console, devices see this session's own desktop and windows, to look at, and nothing they send
-// acts on it. Off by default, as in Sill.app (Settings › Devices): such a Mac shows nothing of this session.
+// acts on it. Off by default, as in Sill.app (Settings › Privacy): such a Mac shows nothing of this session.
 config.offConsoleView = CommandLine.arguments.contains("--off-console-view")
 
 // `SillHost --lock-after-session[=away][,nosleep]`, with --synthetic only: Lock this Mac when the last device leaves for
 // this run, as a dry run (docs/privacy-mode-plan.md, part 1): 30 s after the last session ends the host says it would
 // lock this Mac and put its display to sleep, and does neither (--lock-wait=5: 5 s after a device that left). `away`: only after a device away from home; `nosleep`:
 // Turn off its display too off; `afterunlock` (run 9 of PR #400): Not if you unlocked it here meanwhile off (it counts only
-// with --darken, which tells the lock each unlock). The switches are Sill.app's (Settings › Devices), whose lock is the only one that locks
+// with --darken, which tells the lock each unlock). The switches are Sill.app's (Settings › Privacy), whose lock is the only one that locks
 // a Mac (PrivacyPolicy.locksForReal: the CLI's never does); without --synthetic this run ignores the flag with one line,
 // and a value it doesn't know too. Without it the output is what it always was.
 if let lockFlag = CommandLine.arguments.first(where: { $0 == "--lock-after-session" || $0.hasPrefix("--lock-after-session=") }) {
     let values = lockFlag.split(separator: "=", maxSplits: 1).dropFirst().first.map { $0.split(separator: ",").map(String.init) } ?? []
     if !synthetic {
-        print("--lock-after-session ignored: it is Sill.app's (Settings › Devices). SillHost takes it only with --synthetic, where it locks nothing and says what it would do.")
+        print("--lock-after-session ignored: it is Ship.app's (Settings › Privacy). SillHost takes it only with --synthetic, where it locks nothing and says what it would do.")
     } else if values.allSatisfy({ $0 == "away" || $0 == "nosleep" || $0 == "afterunlock" }) {
         config.lockAfterSession = true
         config.lockOnlyAfterAway = values.contains("away")
@@ -194,7 +194,7 @@ config.headlessDisplay = !CommandLine.arguments.contains("--no-headless-display"
 // docs/virtual-desktop-plan.md; HostConfig.virtualDesktop): a desktop of Sill's own after this Mac's screens, the Desktop
 // button's last stop, made while a device shows it and 5 s after (--virtual-desktop-wait). By default the size and rate of the device that shows it
 // (`device`); `main` the main display's mode, or a size from Sill for Mac's list ("1920x1080@2"), and a rate after a colon
-// (30, 60, 120). Off by default, as in Sill.app (Settings › Displays). Runs the AppKit loop as --virtual-display does (every
+// (30, 60, 120). Off by default, as in Sill.app (Settings › Streaming). Runs the AppKit loop as --virtual-display does (every
 // display Sill makes needs it). A paired device can turn it off and on for the run. Without it the output is as it was.
 let virtualDesktopFlag = CommandLine.arguments.first { $0 == "--virtual-desktop" || $0.hasPrefix("--virtual-desktop=") }
 if let flag = virtualDesktopFlag {
@@ -217,13 +217,13 @@ let appKitLoop = virtualDisplay || virtualDesktopFlag != nil
 
 // `SillHost --no-virtual-desktop-apps`: an app picked from a device's Apps list while it shows the Virtual Desktop is picked
 // as before (its window streams alone) for this run (HostConfig.virtualDesktopApps, VirtualDesktopApps). On by default, as
-// in Sill.app (Settings › Displays, under the Virtual Desktop's switch): such an app opens on the Virtual Desktop and the
+// in Sill.app (Settings › Streaming, under the Virtual Desktop's switch): such an app opens on the Virtual Desktop and the
 // devices stay there. A paired device can turn it off and on for the run. Without it the output is as it was.
 let noVirtualDesktopApps = CommandLine.arguments.contains("--no-virtual-desktop-apps")
 if noVirtualDesktopApps { config.virtualDesktopApps = false }
 
 // `SillHost --virtual-desktop-wait=5|30`: how long the Virtual Desktop stays once no device shows it, for this run
-// (HostConfig.virtualDesktopWait, VirtualDesktopLife's grace): 5 s by default, as in Sill.app (Settings › Displays, Keep it
+// (HostConfig.virtualDesktopWait, VirtualDesktopLife's grace): 5 s by default, as in Sill.app (Settings › Streaming, Keep it
 // after no device shows it; Noah, 2026-11-29), or 30 s. A test host's SILL_TEST_VD_GRACE still wins over it. A value it
 // doesn't know is ignored with one line. Without it the wait is 5 s.
 if let raw = CommandLine.arguments.first(where: { $0.hasPrefix("--virtual-desktop-wait") }) {
@@ -342,7 +342,7 @@ func startHost() {
             if synthetic { print("Synthetic mode: pick Desktop on the device (or from a test client) to stream a test pattern.") }
             if virtualDisplay { print("Virtual display mode: a picked window streams from its own HiDPI display; Ctrl-C puts it back.") }
             if virtualDesktopFlag != nil {
-                // Its two choices as Sill for Mac's Settings › Displays names them.
+                // Its two choices as Sill for Mac's Settings › Streaming names them.
                 print("Virtual Desktop on for this run (Resolution: \(VirtualDesktopSize.words(config.virtualDesktopSize)), Refresh Rate: "
                       + "\(VirtualDesktopSize.rateWords(config.virtualDesktopHz))): the Desktop's last stop, made while a device shows it; "
                       + "Ctrl-C moves its windows off it.")

@@ -59,7 +59,7 @@ import Security
 /// login keychain's own default, as it always did.
 package final class KeychainIdentityStore: IdentityStore {
     static let keyTag = Data("local.snipeship.sill.remote.host-key".utf8)
-    static let label = "Sill Remote Access"
+    static let label = "Ship Remote Access"
     static let service = "local.snipeship.sill.remote"
     static let recognitionAccount = "recognition-key"
     static let pairedAccount = "paired-devices"

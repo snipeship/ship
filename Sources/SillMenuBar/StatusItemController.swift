@@ -6,24 +6,20 @@ import StreamProtocol
 /// One line of the status menu, as data. `MenuBuilder` makes the list, the status item turns it
 /// into NSMenuItems, and the previews hook prints it to menu.txt, so the three cannot disagree.
 struct MenuEntry: Equatable {
-    enum Kind: Equatable { case card, item, separator }
+    enum Kind: Equatable { case item, separator, heading }
     enum Action: Equatable {
         case none
-        case allowScreenRecording, allowAccessibility, openPrivacy
-        /// These two are absolute, like the radio items: each sets what the item offered when the
-        /// menu was built (on when it showed unchecked). A device can change the setting while the
-        /// menu is open, which does not rebuild it, and a toggle would then do the opposite of what
-        /// the item shows.
-        case setVirtualDisplay(Bool)
-        case setVirtualDesktop(Bool)
-        case setSendAudio(Bool)
-        case setMaxFPS(Int), setBitrate(Int), setCaptureScale(CGFloat)
-        case toggleLaunchAtLogin
-        case showLog, showSettings, quit
-        /// Settings on one tab (Remote Access…); the plain `showSettings` stays for ⌘,. (Swift
-        /// allows no second case named `showSettings`.)
+        case allowScreenRecording, allowAccessibility
+        /// Every session ends kindly, and its device goes home.
+        case disconnect
+        /// Absolute, not a toggle: each sets what the item offered when the menu was built. A device can change the
+        /// setting while the menu is open, which does not rebuild its submenus.
+        case setQuality(Int), setResolution(CGFloat)
+        case showSettings, quit
+        /// Settings on one tab; the plain `showSettings` stays for ⌘,. (Swift allows no second case named
+        /// `showSettings`.)
         case showSettingsTab(SettingsTab)
-        /// Pair iPhone or iPad…: a pairing window, or the open one brought forward.
+        /// Pair a Device…: a pairing window, or the open one brought forward.
         case showPairing
         /// "‹device› Wants to Pair": the window that shows its code brought forward, else one
         /// opened on the Mac, asked by that device.
@@ -33,9 +29,11 @@ struct MenuEntry: Equatable {
     var kind: Kind
     var title = ""
     var subtitle: String?
+    /// An SF Symbol in front. Every item of the menu itself has one, so the titles line up; a submenu's have none.
+    var symbol: String?
     var checked = false
     var enabled = true
-    /// An orange warning in front: something needs the user.
+    /// Something needs the person: its symbol is the system's yellow sign.
     var attention = false
     /// ⌘ plus this key.
     var key = ""
@@ -45,125 +43,70 @@ struct MenuEntry: Equatable {
     static let separator = MenuEntry(kind: .separator)
 }
 
-/// Launch at login as the menu shows it.
-struct LoginState: Equatable {
-    var available: Bool
-    var on: Bool
-    var needsApproval: Bool
-    var error: String?
-}
-
-/// The status menu, top to bottom. Titles are title case, subtitles sentence case. The controls
-/// mirror the Settings window and only ever set the app's settings.
+/// The status menu, top to bottom: what is happening, what needs the person (only when something does), Disconnect
+/// (only while a device is connected), Pair a Device…, Quality, Settings… and Quit. Seven items at most with nothing
+/// wrong. Everything else is in Settings. Commands are in title case; the first line, which is a sentence about now, is not.
 enum MenuBuilder {
-    static func entries(presentation p: StatusPresentation, config: HostConfig, login: LoginState,
-                        permissions: PermissionState) -> [MenuEntry] {
-        var menu: [MenuEntry] = [MenuEntry(kind: .card, title: p.header)]
+    static func entries(presentation p: StatusPresentation, config: HostConfig) -> [MenuEntry] {
+        // A click goes to Settings › Devices, where the same thing is told in full. Enabled for that reason and another:
+        // a disabled item is drawn dim, and this is the line people open the menu to read.
+        var menu = [MenuEntry(kind: .item, title: p.state.title, subtitle: p.state.detail, symbol: p.state.symbol,
+                              attention: p.state.needsPerson, action: .showSettingsTab(.devices))]
         for a in p.attention {
             let action: MenuEntry.Action = switch a.action {
             case .allowScreenRecording: .allowScreenRecording
             case .allowAccessibility: .allowAccessibility
-            case .showRemoteAccess: .showSettingsTab(.remoteAccess)
             case .showDevices: .showSettingsTab(.devices)
-            case .showGeneral: .showSettingsTab(.general)
+            case .showStreaming: .showSettingsTab(.streaming)
             case .pairingRequest(let name, let showing): .showPairingRequest(name: name, showing: showing)
-            case .none: .none
             }
-            menu.append(MenuEntry(kind: .item, title: a.title, subtitle: a.subtitle, enabled: action != .none,
-                                  attention: true, action: action))
+            menu.append(MenuEntry(kind: .item, title: a.title, subtitle: a.subtitle, attention: true, action: action))
         }
         menu.append(.separator)
-
-        menu.append(MenuEntry(kind: .item, title: "Virtual Display", subtitle: p.virtualDisplayNote,
-                              checked: config.virtualDisplay, action: .setVirtualDisplay(!config.virtualDisplay)))
-        // The Virtual Desktop (phase 2b): a desktop of Sill's own after this Mac's screens, its subtitle what it is doing.
-        menu.append(MenuEntry(kind: .item, title: VirtualDesktopWords.menuItem, subtitle: p.virtualDesktopNote,
-                              checked: config.virtualDesktop, action: .setVirtualDesktop(!config.virtualDesktop)))
-        menu.append(MenuEntry(kind: .item, title: "Frame Rate", children: [60, 120].map { fps in
-            MenuEntry(kind: .item, title: "Up to \(fps) fps", checked: config.maxFPS == fps, action: .setMaxFPS(fps))
-        }))
-        var quality = QualityPreset.allCases.map { preset in
-            MenuEntry(kind: .item, title: preset.title, checked: config.bitrate == preset.rawValue, action: .setBitrate(preset.rawValue))
+        if p.devices > 0 {
+            menu.append(MenuEntry(kind: .item, title: p.devices == 1 ? "Disconnect" : "Disconnect All Devices", symbol: "xmark.circle",
+                                  action: .disconnect))
         }
-        if QualityPreset(rawValue: config.bitrate) == nil {
-            quality.append(MenuEntry(kind: .item, title: QualityPreset.title(forBitrate: config.bitrate), checked: true, enabled: false))
-        }
-        // The home quality, as ever; while every connected device is away, the subtitle says which
-        // quality runs instead (the away one is set in Settings › Streaming, never here).
-        let qualityNote = p.away
-            ? "Away from home now: \(QualityPreset.shortTitle(bitrate: config.awayBitrate, captureScale: Double(config.awayCaptureScale)))"
-            : "Per 60 fps; a 120 fps stream gets twice as much"
-        menu.append(MenuEntry(kind: .item, title: "Quality", subtitle: qualityNote, children: quality))
-        // Standard is one pixel a point: a quarter of a Retina display's pixels, and on a 1x display
-        // the same capture as Retina (CaptureScale holds the knob to the display's own scale).
-        menu.append(MenuEntry(kind: .item, title: "Resolution", children: [
-            MenuEntry(kind: .item, title: "Retina", checked: config.captureScale >= 1.5, action: .setCaptureScale(2)),
-            MenuEntry(kind: .item, title: "Standard", subtitle: "On a Retina display, a quarter of the pixels to encode",
-                      checked: config.captureScale < 1.5, action: .setCaptureScale(1)),
-        ]))
-        // The last of what streams: the sound of it (docs/audio-plan.md §6), a beta, which its title
-        // says (in the title, so menu.txt and VoiceOver have it too). Absolute, like Virtual Display:
-        // it sets the value it showed.
-        menu.append(MenuEntry(kind: .item, title: "Send Audio (Beta)", subtitle: "The Mac keeps playing it too",
-                              checked: config.sendAudio, action: .setSendAudio(!config.sendAudio)))
+        menu.append(MenuEntry(kind: .item, title: "Pair a Device…", symbol: "qrcode", enabled: p.canPair, action: .showPairing))
+        menu.append(quality(config))
+        menu.append(MenuEntry(kind: .item, title: "Settings…", symbol: "gearshape", key: ",", action: .showSettings))
         menu.append(.separator)
-
-        if let note = p.remoteAccessNote {
-            menu.append(MenuEntry(kind: .item, title: "Remote Access…", subtitle: note, action: .showSettingsTab(.remoteAccess)))
-        }
-        var loginNote: String?
-        if !login.available { loginNote = "Available when Sill runs from its app bundle" }
-        else if let error = login.error { loginNote = error }
-        else if login.needsApproval { loginNote = "Approve Sill in System Settings › Login Items" }
-        menu.append(MenuEntry(kind: .item, title: "Launch at Login", subtitle: loginNote, checked: login.on,
-                              enabled: login.available, action: .toggleLaunchAtLogin))
-        menu.append(MenuEntry(kind: .item, title: "Permissions", children: [
-            permissions.screenRecording
-                ? MenuEntry(kind: .item, title: "Screen Recording: Allowed", enabled: false)
-                : MenuEntry(kind: .item, title: "Screen Recording: Not Allowed…", action: .allowScreenRecording),
-            permissions.accessibility
-                ? MenuEntry(kind: .item, title: "Accessibility: Allowed", enabled: false)
-                : MenuEntry(kind: .item, title: "Accessibility: Not Allowed…", action: .allowAccessibility),
-            .separator,
-            MenuEntry(kind: .item, title: "Open Privacy & Security…", action: .openPrivacy),
-        ]))
-        menu.append(.separator)
-
-        if p.remoteAccessNote != nil {
-            menu.append(MenuEntry(kind: .item, title: "Pair iPhone or iPad…", enabled: p.canPair, action: .showPairing))
-        }
-        menu.append(MenuEntry(kind: .item, title: "Show Log…", action: .showLog))
-        menu.append(MenuEntry(kind: .item, title: "Settings…", key: ",", action: .showSettings))
-        menu.append(.separator)
-        menu.append(MenuEntry(kind: .item, title: "Quit Sill", key: "q", action: .quit))
+        menu.append(MenuEntry(kind: .item, title: "Quit Ship", symbol: "power", key: "q", action: .quit))
         return menu
+    }
+
+    /// Quality ▸: the presets and the two resolutions, checked at what a device's stream runs at (`HostConfig.quality`,
+    /// `resolution`), which is what a pick sets.
+    private static func quality(_ config: HostConfig) -> MenuEntry {
+        var items: [MenuEntry] = QualityPreset.allCases.map { preset in
+            MenuEntry(kind: .item, title: preset.title, checked: config.quality == preset.rawValue, action: .setQuality(preset.rawValue))
+        }
+        if QualityPreset(rawValue: config.quality) == nil {
+            items.append(MenuEntry(kind: .item, title: QualityPreset.title(forBitrate: config.quality), checked: true, enabled: false))
+        }
+        items += [.separator, MenuEntry(kind: .heading, title: "Resolution"),
+                  MenuEntry(kind: .item, title: "Retina", checked: config.resolution >= 1.5, action: .setResolution(2)),
+                  MenuEntry(kind: .item, title: "Standard", checked: config.resolution < 1.5, action: .setResolution(1))]
+        return MenuEntry(kind: .item, title: "Quality", subtitle: QualityPreset.shortTitle(bitrate: config.quality, captureScale: Double(config.resolution)),
+                         symbol: "slider.horizontal.3", children: items)
     }
 
     /// The live menu for `model` as it would open now (the status item's rebuild, and
     /// -SillPrintMenuAfter).
     @MainActor
     static func entries(for model: AppModel) -> [MenuEntry] {
-        let login = LoginState(available: model.loginItem.available, on: model.loginItem.isOn,
-                               needsApproval: model.loginItem.needsApproval, error: model.loginItem.error)
-        let permissions = PermissionState(screenRecording: model.permissions.screenRecording,
-                                          accessibility: model.permissions.accessibility)
-        return entries(presentation: model.presentation, config: model.settings.config, login: login, permissions: permissions)
+        entries(presentation: model.presentation, config: model.settings.config)
     }
 
     /// The menu as text, for the previews: "✓" checked, "⚠" attention, "(off)" disabled.
-    static func dump(_ entries: [MenuEntry], card: StatusPresentation? = nil, indent: String = "") -> String {
+    static func dump(_ entries: [MenuEntry], indent: String = "") -> String {
         var out = ""
         for e in entries {
             switch e.kind {
             case .separator:
                 out += indent + "────────\n"
-            case .card:
-                guard let p = card else { out += indent + "[card]\n"; continue }
-                out += indent + "[card] \(p.header)\n"
-                if let s = p.subtitle { out += indent + "       \(s)\n" }
-                for row in [p.source].compactMap({ $0 }) + p.devices {
-                    out += indent + "       · \(row.title)\(row.detail.map { " — \($0)" } ?? "")\n"
-                }
+            case .heading:
+                out += indent + "  [\(e.title)]\n"
             case .item:
                 let mark = e.attention ? "⚠ " : (e.checked ? "✓ " : "  ")
                 var line = indent + mark + e.title
@@ -178,9 +121,10 @@ enum MenuBuilder {
     }
 }
 
-/// The menu bar item and its menu. The menu is rebuilt each time it opens (permissions and the
-/// login item re-read first), and the status card inside it follows the host live while it is
-/// open. Every control only sets `model.settings.config`, the one path to the coordinator.
+/// The menu bar item and its menu, a plain NSMenu: the system draws it, reads it to VoiceOver and
+/// drives it from the keyboard. It is rebuilt each time it opens (permissions re-read first), and its
+/// lines follow the host while it is open. Every control only sets `model.settings.config`, the one
+/// path to the coordinator.
 ///
 /// Its actions are AppKit target/action, the one safe place to start what may run a modal loop
 /// (NSApp.terminate): see AppDelegate.
@@ -189,21 +133,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let item: NSStatusItem
     private let menu = NSMenu()
     private let model: AppModel
-    private let card: NSHostingView<LiveStatusCard>
-    private var glyph: StatusGlyph.State?
+    private var glyph: GlyphState?
     private var menuOpen = false
-
-    private static let attentionImage: NSImage? = {
-        let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
-        let image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Needs attention")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = false
-        return image
-    }()
+    /// What the menu shows now, so an open one changes only where something did.
+    private var shown: [MenuEntry] = []
 
     init(model: AppModel) {
         self.model = model
-        card = NSHostingView(rootView: LiveStatusCard(model: model))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         item.autosaveName = "SillStatusItem"
@@ -213,7 +149,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         show(model.presentation)
     }
 
-    /// The glyph, tooltip and accessibility label for a new presentation.
+    /// The glyph, tooltip and accessibility label for a new presentation, and the menu's lines while it is open.
     func show(_ p: StatusPresentation) {
         guard let button = item.button else { return }
         if glyph != p.glyph {
@@ -222,19 +158,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         button.toolTip = p.tooltip
         button.setAccessibilityLabel(p.accessibilityLabel)
-        // A device joining while the menu is open makes the card taller.
-        if menuOpen { card.frame.size = card.fittingSize }
+        if menuOpen { follow() }
     }
 
     // MARK: NSMenuDelegate
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         model.permissions.refresh()
-        model.loginItem.refresh()
         // The macOS firewall asked again (FirewallCheck: read-only, a few ms, off the main thread), so
         // a block that came after launch (a Deny in the firewall's own prompt, Block all incoming
-        // connections turned on) is told where the user looks when devices can't connect: the glyph at
-        // once, Devices Can’t Connect from the menu's next opening (it is built before the answer).
+        // connections turned on) is told where the user looks when devices can't connect: the glyph and
+        // the menu's line as soon as it answers.
         model.coordinator?.checkFirewall()
         rebuild()
     }
@@ -243,38 +177,58 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) { menuOpen = false }
 
     private func rebuild() {
+        shown = MenuBuilder.entries(for: model)
+        Self.fill(menu, with: shown, target: self, action: #selector(menuAction(_:)))
+    }
+
+    /// The host changed while the menu is open. The same lines with other words are changed in place, under the
+    /// pointer; only a line that came or went (a device joined) builds the menu again.
+    private func follow() {
+        let next = MenuBuilder.entries(for: model)
+        guard next != shown else { return }
+        guard next.count == shown.count, zip(next, shown).allSatisfy({ $0.kind == $1.kind && $0.action == $1.action && $0.children == $1.children }) else {
+            rebuild()
+            return
+        }
+        for (i, e) in next.enumerated() where e != shown[i] && e.kind == .item { Self.dress(menu.items[i], as: e) }
+        shown = next
+    }
+
+    /// Builds `menu` from the entries (the previews' menu too, which has no target).
+    static func fill(_ menu: NSMenu, with entries: [MenuEntry], target: AnyObject?, action: Selector?) {
         menu.removeAllItems()
-        for entry in MenuBuilder.entries(for: model) {
-            menu.addItem(makeItem(entry))
+        for e in entries {
+            switch e.kind {
+            case .separator: menu.addItem(.separator())
+            case .heading: menu.addItem(.sectionHeader(title: e.title))
+            case .item:
+                let menuItem = NSMenuItem(title: e.title, action: e.action == .none ? nil : action, keyEquivalent: e.key)
+                menuItem.target = target
+                menuItem.representedObject = e.action
+                dress(menuItem, as: e)
+                if !e.children.isEmpty {
+                    let submenu = NSMenu(title: e.title)
+                    submenu.autoenablesItems = false
+                    fill(submenu, with: e.children, target: target, action: action)
+                    menuItem.submenu = submenu
+                }
+                menu.addItem(menuItem)
+            }
         }
     }
 
-    private func makeItem(_ e: MenuEntry) -> NSMenuItem {
-        switch e.kind {
-        case .separator:
-            return .separator()
-        case .card:
-            let cardItem = NSMenuItem()
-            card.frame = NSRect(origin: .zero, size: card.fittingSize)
-            cardItem.view = card
-            return cardItem
-        case .item:
-            let menuItem = NSMenuItem(title: e.title, action: e.action == .none ? nil : #selector(menuAction(_:)), keyEquivalent: e.key)
-            menuItem.target = self
-            menuItem.representedObject = e.action
-            menuItem.state = e.checked ? NSControl.StateValue.on : .off
-            menuItem.isEnabled = e.enabled
-            if let subtitle = e.subtitle {
-                if #available(macOS 14.4, *) { menuItem.subtitle = subtitle } else { menuItem.toolTip = subtitle }
-            }
-            if e.attention { menuItem.image = Self.attentionImage }
-            if !e.children.isEmpty {
-                let submenu = NSMenu(title: e.title)
-                submenu.autoenablesItems = false
-                for child in e.children { submenu.addItem(makeItem(child)) }
-                menuItem.submenu = submenu
-            }
-            return menuItem
+    private static func dress(_ menuItem: NSMenuItem, as e: MenuEntry) {
+        menuItem.title = e.title
+        menuItem.state = e.checked ? .on : .off
+        menuItem.isEnabled = e.enabled
+        if #available(macOS 14.4, *) { menuItem.subtitle = e.subtitle } else { menuItem.toolTip = e.subtitle }
+        if e.attention {
+            let image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Needs attention")?
+                .withSymbolConfiguration(.preferringMulticolor())
+            image?.isTemplate = false
+            menuItem.image = image
+        } else {
+            menuItem.image = e.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         }
     }
 
@@ -284,15 +238,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .none: break
         case .allowScreenRecording: model.permissions.requestScreenRecording()
         case .allowAccessibility: model.permissions.requestAccessibility()
-        case .openPrivacy: model.permissions.openPrivacyPane()
-        case .setVirtualDisplay(let on): model.settings.config.virtualDisplay = on
-        case .setVirtualDesktop(let on): model.settings.config.virtualDesktop = on
-        case .setSendAudio(let on): model.settings.config.sendAudio = on
-        case .setMaxFPS(let fps): model.settings.config.maxFPS = fps
-        case .setBitrate(let bitrate): model.settings.config.bitrate = bitrate
-        case .setCaptureScale(let scale): model.settings.config.captureScale = scale
-        case .toggleLaunchAtLogin: model.loginItem.set(!model.loginItem.isOn)
-        case .showLog: model.showLog?()
+        case .disconnect: model.coordinator?.disconnectDevices()
+        case .setQuality(let bitrate): model.settings.config.quality = bitrate
+        case .setResolution(let scale): model.settings.config.resolution = scale
         case .showSettings: model.showSettings?(nil)
         case .showSettingsTab(let tab): model.showSettings?(tab)
         case .showPairing: model.pairDevice()

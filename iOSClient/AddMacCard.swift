@@ -1,165 +1,203 @@
 import SwiftUI
 import StreamProtocol
 
-/// How the connect screen's column sits on this screen (docs/remote-access-plan.md §7.10).
-struct ConnectLayout {
-    let size: CGSize
-    /// The Duo's fold across this screen (iOS 27.1, DuoPosture); `.inferred` before it, and on every
-    /// other device, where the rules below are what they were.
-    var fold: FoldInfo = .inferred
+/// Pairing's two arrangements, for every place it happens (Add a Mac, the card of a Mac that shows its code, and
+/// PairingOverlay over the stream): the viewfinder is the stage and its words the deck, or the typed code is a panel.
+/// A panel with a field goes on the upright half in the Duo's laptop pose, whose keyboard takes the lower one; the
+/// viewfinder and the panel are solid ground, never glass.
+struct PairingPanes<Words: View, Fields: View>: View {
+    let layout: HomeLayout
+    let title: String
+    let typed: Bool
+    /// Gone while a pairing runs, back after a failure: the new scanner finds the code still in view, which
+    /// StreamClient.scanned holds until it is tapped.
+    let scanning: Bool
+    let scanner: CodeScanner
+    /// The other way ("Enter the Code Instead"), nil where there is none.
+    let other: (() -> Void)?
+    let pairing: PairingPhase
+    let close: () -> Void
+    @ViewBuilder let words: Words
+    @ViewBuilder let fields: Fields
 
-    /// 380 pt, or the screen's width less 32 pt on one narrower than 412 pt (which also gives the
-    /// old column the margin it lacked at 375 pt).
-    var columnWidth: CGFloat { size.width < 412 ? max(200, size.width - 32) : 380 }
-    /// The column's leading edge: where the 380 pt column sits centred, or, across the book pose's
-    /// fold, centred in the leading page. What widens the column (the side-by-side card) grows
-    /// towards the trailing edge, so the title never moves sideways.
-    var columnX: CGFloat { DuoPosture.columnX(columnWidth: columnWidth, screenWidth: size.width, fold: fold) }
-    /// The card side by side (a short screen): the viewfinder's 260 pt and its words, from the
-    /// column's leading edge to 24 pt short of the screen's trailing one, at most 620 pt.
-    var sideBySideWidth: CGFloat { max(columnWidth, min(size.width - columnX - 24, 620)) }
-    /// The Duo half-folded upright (the laptop pose): the room above the fold, where the column
-    /// lives, so nothing crosses it and the keyboard has the lower half. Before iOS 27.1 the fold
-    /// is the middle of a 710×1000-like screen (DuoPosture.crease); open flat there is none.
-    var topRoom: CGFloat? { DuoPosture.crease(size, fold)?.top }
-    var topHalf: Bool { topRoom != nil }
-    /// The laptop pose as the device reports it (iOS 27.1): the room above the fold, all the
-    /// connect screen's column has; it scrolls there. Nil elsewhere, the inferred crease included.
-    var roomAboveFold: CGFloat? { DuoPosture.roomAboveFold(size, fold) }
-    /// The book pose: the leading page's width, which holds what would cross the fold.
-    var leadingPage: CGFloat? { DuoPosture.leadingPage(fold) }
-    /// Any height under 520 pt (the Duo's outer display on its side, an iPhone in landscape), or a
-    /// room above the laptop pose's fold under that (373.5 pt with the status bar): the card goes
-    /// side by side.
-    var short: Bool { size.height < 520 || (roomAboveFold ?? .infinity) < 520 }
-    /// The Duo's outer display upright (500×710) and phones: the column anchors to the top while a
-    /// field has the keyboard.
-    var compactPortrait: Bool { size.height > size.width && size.width < 600 }
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if !typed, layout.shape != .column {
+                viewfinder.place(in: layout.stage)
+            }
+            HomeSheet(title: title, close: close) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) { words }
+                        .font(.body)
+                        .foregroundStyle(Palette.barLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                    if typed {
+                        fields
+                    } else if layout.shape == .column {
+                        viewfinder.frame(height: min(layout.sheet.width - 32, layout.size.height * 0.46))
+                    }
+                    PairingStatus(pairing: pairing, typed: typed)
+                    if let other {
+                        Button(typed ? "Scan the Code Instead" : "Enter the Code Instead", action: other)
+                            .buttonStyle(SheetButtonStyle())
+                            .disabled(isWorking)
+                    }
+                }
+            }
+            .place(in: typed && layout.formOnStage ? layout.formRect : layout.sheet, alignment: layout.sheetAnchor(typing: typed))
+        }
+    }
+
+    private var isWorking: Bool {
+        switch pairing {
+        case .working, .paired: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private var viewfinder: some View {
+        if scanning {
+            scanner
+        } else {
+            RoundedRectangle(cornerRadius: CodeScanner.radius, style: .continuous).fill(Palette.deep)
+                .overlay {
+                    if case .paired = pairing {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(Palette.good)
+                    } else {
+                        ProgressView().controlSize(.large).tint(Palette.text)
+                    }
+                }
+                .accessibilityHidden(true)
+        }
+    }
 }
 
-/// Add a Mac (docs/remote-access-plan.md §7.7–7.8, §7.10), unfolded in the connect screen's column
-/// in place of the rows. Scanning the code on the Mac is the default; Enter Code Instead types its
-/// address and 12-digit code. Pairing progress and every error show inline, never in an alert.
+/// How a pairing goes: under way, done, or why it failed. An error that belongs to a field is under that field instead.
+struct PairingStatus: View {
+    let pairing: PairingPhase
+    let typed: Bool
+    var body: some View {
+        switch pairing {
+        case .working(let text):
+            HStack(spacing: 10) {
+                ProgressView().tint(Palette.muted)
+                Text(text)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Palette.barLabel)
+            .padding(.horizontal, 8)
+            .accessibilityElement(children: .combine)
+        case .paired(let name):
+            Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
+                .font(.headline)
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 8)
+                .onAppear { AccessibilityNotification.Announcement("Paired with \(name).").post() }
+        case .failed(let p) where p.field == .card || !typed:
+            ProblemLine(text: p.text).padding(.horizontal, 8)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+/// Add a Mac (docs/remote-access-plan.md §7.7–7.8, §7.10), in the place of the home screen's deck. Scanning the code on
+/// the Mac is the default; Enter the Code Instead types its address and 12-digit code. Progress and every error show in
+/// the panel, never in an alert.
 ///
-/// The home card (docs/home-pairing-plan.md §7.5, §7.7–7.8) is the same card for a row whose Mac
-/// shows its code because a tap asked (`home`, the row's name): the scanner, or the code alone,
-/// both going to the door the ask reached (StreamClient.pairHome, the scanner through `scanned`);
-/// one line of words, which is also its collapsed line; every layout rule as above.
+/// The home card (docs/home-pairing-plan.md §7.5, §7.7–7.8) is the same panel for a row whose Mac shows its code because
+/// a tap asked (`home`, the row's name): the scanner, or the code alone, both going to the door the ask reached
+/// (StreamClient.pairHome, the scanner through `scanned`). A Mac chosen from the tailnet (`chosen`) needs the code alone
+/// too: its address is known.
 struct AddMacCard: View {
     @ObservedObject var client: StreamClient
-    let layout: ConnectLayout
+    let layout: HomeLayout
     /// The scanner, or the typed path; the connect screen keeps it so the harness can start there.
     @Binding var typed: Bool
     let scannerMode: CodeScanner.Mode
     /// Folds the card back (Cancel, Esc, the VoiceOver escape gesture).
     let close: () -> Void
-    /// A field has the keyboard: the column collapses its words to one line.
-    @Binding var editing: Bool
     /// The home card's Mac, as its row names it; nil for Add a Mac.
     var home: String? = nil
+    var chosen: TailnetMac? = nil
 
     @State private var address = ""
     @State private var code = ""
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
     enum Field: Hashable { case address, code }
 
     private var device: String { StreamClient.deviceWord }
+    private var mac: String? { home ?? chosen?.name }
     private var working: Bool { if case .working = client.pairing { return true }; if case .paired = client.pairing { return true }; return false }
     private var problem: PairingProblem? { if case .failed(let p) = client.pairing { return p }; return nil }
 
     var body: some View {
-        Group {
-            if layout.short && !typed {
-                HStack(alignment: .top, spacing: 16) {
-                    CodeScanner(mode: scannerMode, onLink: { client.scanned($0, tapped: $1, overlay: false) },
-                                retryNeedsTap: client.scanRetryNeedsTap, mac: home)
-                        .frame(width: 260, height: 200)
-                    VStack(alignment: .leading, spacing: 8) {
-                        words
-                        progress
-                        links
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    words
-                    if typed {
-                        fields
-                    } else if !working {
-                        // Gone while a pairing runs, back after a failure: the new scanner finds the
-                        // code still in view, which StreamClient.scanned holds until it is tapped.
-                        CodeScanner(mode: scannerMode, onLink: { client.scanned($0, tapped: $1, overlay: false) },
-                                    retryNeedsTap: client.scanRetryNeedsTap, mac: home)
-                            .frame(height: layout.short ? 200 : 230)
-                    }
-                    progress
-                    links
-                }
-            }
+        PairingPanes(layout: layout, title: mac.map { DiscoveryPolicy.HomeCopy.cardTitle(mac: $0) } ?? "Add a Mac", typed: typed, scanning: !working,
+                     scanner: CodeScanner(mode: scannerMode, onLink: { client.scanned($0, tapped: $1, overlay: false) },
+                                          retryNeedsTap: client.scanRetryNeedsTap, mac: mac),
+                     other: CodeScanner.isSupported || scannerMode != .live ? { other() } : nil,
+                     pairing: client.pairing, close: close) {
+            words
+        } fields: {
+            fields
         }
-        .onChange(of: focus) { _, f in editing = f != nil }
-        .accessibilityAction(.escape, close)
-        .background(EscapeKey(action: close))
     }
 
-    // MARK: Words
+    private func other() {
+        client.pairing = .idle
+        focus = nil
+        typed.toggle()
+    }
 
     @ViewBuilder private var words: some View {
-        if let mac = home {
-            // The home card has one line, the same whether or not the code has the keyboard: the
-            // Mac shows its code now, and the typed path needs no address.
-            Text(typed ? DiscoveryPolicy.HomeCopy.typeCode(mac: mac) : DiscoveryPolicy.HomeCopy.showing(mac: mac, device: device))
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if editing && (layout.compactPortrait || layout.short) {
-            Text("Type the address and code from your Mac.")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.muted)
+        if let home {
+            // The Mac shows its code now, and the typed path needs no address.
+            Text(typed ? DiscoveryPolicy.HomeCopy.typeCode(mac: home) : DiscoveryPolicy.HomeCopy.showing(mac: home, device: device))
+        } else if let chosen {
+            Text(typed ? "Type the code \(chosen.name) shows. No code yet? Choose Pair a Device… in its Ship menu."
+                       : "On \(chosen.name), choose Pair a Device… in the Ship menu. Then point this \(device) at the code.")
+        } else if typed {
+            Text("On your Mac, choose Pair a Device… in the Ship menu. Type the address and code it shows.")
         } else {
-            Text("Pair once to control your Mac over Tailscale.")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(typed ? "Type the address and code that Sill shows on your Mac."
-                       : "On your Mac, choose Pair iPhone or iPad… in the Sill menu, then point this \(device) at the code.")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("On your Mac, choose Pair a Device… in the Ship menu. Then point this \(device) at the code.")
         }
     }
 
     // MARK: The typed path
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // The home card dials the door its ask reached: the code alone.
-            if home == nil {
-                PairingField(prompt: "100.101.102.103", label: "Address", text: $address,
-                             keyboard: .URL, submit: .next)
-                    .focused($focus, equals: .address)
-                    .onSubmit { focus = .code }
-                if let problem, problem.field == .address { ProblemLine(text: problem.text) }
-            }
-            PairingField(prompt: "0000 0000 0000", label: "Code", text: $code, keyboard: PairingField.codeKeyboard, submit: .go, monospaced: true)
-                .focused($focus, equals: .code)
-                .onSubmit(pair)
-                .onChange(of: code) { _, typed in
-                    let grouped = PairingField.grouped(typed)
-                    if grouped != typed { code = grouped }
+        VStack(alignment: .leading, spacing: 10) {
+            // The home card dials the door its ask reached, and a chosen Mac's address is known: the code alone.
+            // Side by side on the laptop's upright half, which is wide and has a keyboard below it.
+            let fields = layout.formOnStage && !typeSize.isAccessibilitySize ? AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                                                                             : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            fields {
+                if mac == nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        PairingField(prompt: "100.101.102.103", label: "Address", text: $address,
+                                     keyboard: .URL, submit: .next)
+                            .focused($focus, equals: .address)
+                            .onSubmit { focus = .code }
+                        if let problem, problem.field == .address { ProblemLine(text: problem.text).padding(.horizontal, 8) }
+                    }
                 }
-            if let problem, problem.field == .code { ProblemLine(text: problem.text) }
-            Button(action: pair) {
-                Text("Pair")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .frame(minWidth: 88, minHeight: 44)
-                    .padding(.horizontal, 12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.accent.opacity(working ? 0.4 : 1)))
+                VStack(alignment: .leading, spacing: 8) {
+                    PairingField(prompt: "0000 0000 0000", label: "Code", text: $code, keyboard: PairingField.codeKeyboard, submit: .go)
+                        .focused($focus, equals: .code)
+                        .onSubmit(pair)
+                        .onChange(of: code) { _, typed in
+                            let grouped = PairingField.grouped(typed)
+                            if grouped != typed { code = grouped }
+                        }
+                    if let problem, problem.field == .code || (problem.field == .address && mac != nil) { ProblemLine(text: problem.text).padding(.horizontal, 8) }
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(working)
-            .keyboardShortcut(.defaultAction)
+            Button("Pair", action: pair)
+                .buttonStyle(.shipPrimary)
+                .keyboardShortcut(.defaultAction)
+                .padding(.top, 2)
         }
         .disabled(working)
     }
@@ -170,81 +208,22 @@ struct AddMacCard: View {
         if home != nil {
             client.pairHome(code: code)
         } else {
-            client.pairTyped(code: code, address: address, overlay: false)
+            client.pairTyped(code: code, address: chosen?.address ?? address, overlay: false)
         }
-    }
-
-    // MARK: Progress and errors
-
-    @ViewBuilder private var progress: some View {
-        switch client.pairing {
-        case .working(let text):
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(Palette.muted)
-                Text(text)
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(Palette.muted)
-            .frame(minHeight: 24)
-            .accessibilityElement(children: .combine)
-        case .paired(let name):
-            Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.text)
-        case .failed(let p) where p.field == .card || !typed:
-            ProblemLine(text: p.text)
-        default:
-            EmptyView()
-        }
-    }
-
-    // MARK: Links
-
-    /// Side by side, or one above the other where the words beside a viewfinder are narrow (a
-    /// 667 pt wide phone on its side).
-    private var links: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 18) { pathToggle; cancelButton }
-            VStack(alignment: .leading, spacing: 0) { pathToggle; cancelButton }
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private var pathToggle: some View {
-        if CodeScanner.isSupported || scannerMode != .live {
-            Button(typed ? "Scan Code Instead" : "Enter Code Instead") {
-                client.pairing = .idle
-                focus = nil
-                typed.toggle()
-            }
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Palette.accent)
-            .frame(minHeight: 44)
-            .disabled(working)
-        }
-    }
-
-    private var cancelButton: some View {
-        Button("Cancel", action: close)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Palette.accent)
-            .frame(minHeight: 44)
-            .keyboardShortcut(.cancelAction)
     }
 }
 
-/// A 48 pt field on the drawer's control colour, like the app drawer's search field.
+/// A field on a panel, in the control colour.
 struct PairingField: View {
     let prompt: String
     let label: String
     @Binding var text: String
     var keyboard: UIKeyboardType = .default
     var submit: SubmitLabel = .done
-    var monospaced = false
 
     var body: some View {
         TextField("", text: $text, prompt: Text(prompt).foregroundColor(Palette.muted))
-            .font(.system(size: 15).monospacedDigit())
+            .font(.title3.monospacedDigit())
             .foregroundStyle(Palette.text)
             .textFieldStyle(.plain)
             .keyboardType(keyboard)
@@ -252,9 +231,9 @@ struct PairingField: View {
             .autocorrectionDisabled()
             .submitLabel(submit)
             .accessibilityLabel(label)
-            .frame(height: 48)
-            .padding(.horizontal, 14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control))
+            .frame(height: 54)
+            .padding(.horizontal, 18)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.control))
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
@@ -276,7 +255,7 @@ struct PairingField: View {
     }
 }
 
-/// An inline problem, orange, under the field it belongs to; VoiceOver announces it.
+/// An inline problem, in the one yellow, under the field it belongs to; VoiceOver announces it.
 struct ProblemLine: View {
     let text: String
     var body: some View {
@@ -284,8 +263,8 @@ struct ProblemLine: View {
             Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 13))
-        .foregroundStyle(Color.orange)
+        .font(.subheadline)
+        .foregroundStyle(Palette.signal)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .combine)
         .onAppear { AccessibilityNotification.Announcement(text).post() }
@@ -388,10 +367,10 @@ extension UIViewController {
     }
 }
 
-/// A sill://pair link from outside the app, waiting for the person (§7.7): shown in the card's
-/// place on the connect screen, or over the stream. Never acted on by itself: a poster or a message
-/// could otherwise add a look-alike "Mac" that collects keystrokes.
+/// A sill://pair link from outside the app, waiting for the person (§7.7): over the home screen, or over the stream.
+/// Never acted on by itself: a poster or a message could otherwise add a look-alike "Mac" that collects keystrokes.
 struct LinkConfirmation: View {
+    let layout: HomeLayout
     let link: PairLink
     let pair: () -> Void
     let cancel: () -> Void
@@ -399,34 +378,10 @@ struct LinkConfirmation: View {
     private var at: String { link.addresses.first?.text ?? "its address" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Pair with \(link.name) at \(at)?")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text("Only pair with a code your own Mac shows.")
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 18) {
-                Button(action: pair) {
-                    Text("Pair")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.black)
-                        .frame(minWidth: 88, minHeight: 44)
-                        .padding(.horizontal, 12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.accent))
-                }
-                .buttonStyle(.plain)
-                Button("Cancel", action: cancel)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.accent)
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-            }
+        SetupScreen(layout: layout, title: "Pair with \(link.name)?",
+                    text: "At \(at). Only pair with a code your own Mac shows.", back: cancel) {
+            Button("Pair", action: pair).buttonStyle(.shipPrimary)
+            Button("Cancel", action: cancel).buttonStyle(.shipSecondary)
         }
-        .accessibilityAction(.escape, cancel)
     }
 }

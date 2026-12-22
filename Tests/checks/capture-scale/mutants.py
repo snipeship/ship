@@ -37,7 +37,7 @@ MUTANTS = [
     ("C3 the larger of the two (upscaled)", HOLD, "        return max(knob, d)\n"),
     ("C4 a zero or negative scale taken", USABLE, "        guard let s, s.isFinite else { return nil }\n"),
     ("C5 an infinite scale taken", USABLE, "        guard let s, s > 0 else { return nil }\n"),
-    ("C6 Sill's virtual display at 1x (a staged window's capture held down)",
+    ("C6 Ship's virtual display at 1x (a staged window's capture held down)",
      "    static let virtualDisplay: CGFloat = 2\n", "    static let virtualDisplay: CGFloat = 1\n"),
     # The capture line's words.
     ("C7 the words never say what was asked", WORDS, "        return base\n"),
@@ -87,7 +87,7 @@ MUTANTS = [
     ("L9 NaN lands at the far edge", UNIT, "        v.isNaN ? 1 : min(max(v, 0), 1)\n"),
     ("L10 the fraction of the wrong side", "        let py = rect.minY + CGFloat(unit(y)) * rect.height\n",
      "        let py = rect.minY + CGFloat(unit(y)) * rect.width\n"),
-    # Sill's virtual display: no side under 800 points (an iPhone's 754×784 display came up at 1x).
+    # Ship's virtual display: no side under 800 points (an iPhone's 754×784 display came up at 1x).
     ("V1 the old floor, 320 (an iPhone upright's 754×784 display at 1x)", "    static let minSide: CGFloat = 800\n",
      "    static let minSide: CGFloat = 320\n"),
     ("V2 only the width held to the floor", "height: min(max(s.height, minSide), maxSide))",

@@ -34,13 +34,13 @@ final class SpeakerTap: SpeakerSeam {
     private func start() {
         guard tap == kAudioObjectUnknown else { return }
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
-        description.name = "Sill: this Mac’s speakers while its screen is dark"
+        description.name = "Ship: this Mac’s speakers while its screen is dark"
         description.isPrivate = true
         description.muteBehavior = .mutedWhenTapped
         var status = AudioHardwareCreateProcessTap(description, &tap)
         guard status == noErr else { return fail("the tap", status) }
         var aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Sill speakers",
+            kAudioAggregateDeviceNameKey: "Ship speakers",
             kAudioAggregateDeviceUIDKey: "me.saffer.sill.speakers.\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,

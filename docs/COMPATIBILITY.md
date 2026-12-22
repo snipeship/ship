@@ -29,11 +29,14 @@ device keeps working with Macs from the first public build on, or each says why
   within them; a
   kind 16 within 2 s of the first window list, one per connection since Sill for Mac 0.5.1 (away
   from home, docs/remote-bundle-plan.md §4): its `settings` the pair that connection's controls
-  set (the away quality for a device away), and its optional `away` (AwayQuality, from a host with
+  set (the away quality for a device away, which is the one Quality and Resolution unless a separate away value was
+  chosen: always valid values, as before), and its optional `away` (AwayQuality, from a host with
   an identity: Sill.app, SillHost --remote or --pairing) and `link` (LinkReport, only while a link
   does not keep up; its `state` a string,
   which a device reads as keeping up when it does not know it); kind 22's `reason`, `message` and
-  `reconnect`; the
+  `reconnect` (its reasons added since: "disconnected", the Mac's own Disconnect, 2026-12-21, with a message and
+  `reconnect` false; a device that does not know a reason shows the message and dials again only when `reconnect` is
+  true, one from before 2026-09-25 says the Mac disconnected and dials again); the
   Mac's menus as MacMenu.swift has them (docs/menu-bar-plan.md §3):
   a kind 27 without an id is the device's subscription, and only a subscriber is served (another
   connection's fetches and choices are answered "The menus changed…", nothing read or pressed); an

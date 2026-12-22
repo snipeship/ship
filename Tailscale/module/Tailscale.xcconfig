@@ -1,0 +1,7 @@
+// Copied to Tailscale/build by Scripts/build-tailscale.sh, beside the libraries it names, and included by iOSClient/Sill.xcconfig only when it is there.
+// Each setting is for the iPhone's SDKs alone: a build for anything else goes on without the library.
+SHIP_TAILSCALE = $(SRCROOT)/../Tailscale/build
+SWIFT_INCLUDE_PATHS[sdk=iphone*] = $(inherited) "$(SHIP_TAILSCALE)/include"
+OTHER_LDFLAGS[sdk=iphone*] = $(inherited) "$(SHIP_TAILSCALE)/$(PLATFORM_NAME)/libshiptailscale.a" -framework CoreFoundation -framework Security -framework SystemConfiguration -framework Network -lresolv
+// The simulator's library is for Apple silicon only.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = $(inherited) x86_64

@@ -355,7 +355,7 @@ do {   // rule 9: a host without sound is never sent it
     check(mixed == HostSettingsChange(token: 2, bitrate: 25_000_000) && l.pending[.sendAudio] == nil,
           "rule 9: a two-field pick to it sends only the field it reported")
     let old = #"{"settings":{"maxFPS":120,"bitrate":15000000,"captureScale":2,"prioritizeSpeed":false,"virtualDisplay":false,"directWireless":false},"persistent":true,"virtualDisplayAvailable":true,"softwareEncoder":false}"#
-    check(dec(HostSettingsState.self, Data(old.utf8))?.settings.sendAudio == nil, "a state without the key (Sill for Mac 0.3.1) decodes with it nil")
+    check(dec(HostSettingsState.self, Data(old.utf8))?.settings.sendAudio == nil, "a state without the key (Ship for Mac 0.3.1) decodes with it nil")
 }
 do {   // on at once, cleared by its answer; refused, back; on → off → on; unanswered, back at the timeout
     var withSound = base; withSound.sendAudio = false
@@ -443,7 +443,7 @@ do {   // the presets (2026-09-24): Maximum is Pro, Ultra and Extreme are new; t
     var fast = base; fast.bitrate = 150_000_000
     var s = st(fast); s.stream = RunningStream(width: 3024, height: 1898, fps: 120, mbps: 300, onVirtualDisplay: false)
     check(dec(HostSettingsState.self, enc(s)) == s, "a state with Extreme at 120 fps (300 Mbps) round-trips")
-    check(QualityPreset.fastLinkNote == "Ultra and Extreme need the USB cable or very fast Wi\u{2011}Fi; if the picture lags, step down.",
+    check(QualityPreset.fastLinkNote == "Ultra and Extreme need a fast, direct connection; if the picture lags, step down.",
           "the footer sentence: " + QualityPreset.fastLinkNote)
 }
 
@@ -615,7 +615,7 @@ final class Host {
         netQ.append(.send(conn: conn, enc(state(for: conn, answering: change.token))))
     }
 
-    /// The Mac's user pairs device `name` (Pair iPhone or iPad…, or its own Pair This iPad…): its
+    /// The Mac's user pairs device `name` (Pair a Device…, or its own Pair This iPad…): its
     /// sessions are paired from then on, and their states say so.
     func pair(_ name: Int) {
         trusted.insert(name)

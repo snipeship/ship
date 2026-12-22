@@ -18,7 +18,7 @@ import StreamProtocol
 /// (the quarantine's keys); checked on its own on a scratch folder (`Tests/checks/file-store`).
 package final class FileStore {
     /// The hidden staging folder inside the destination.
-    package static let stagingName = ".Sill Incoming"
+    package static let stagingName = ".Ship Incoming"
 
     package enum Failure: Error, Equatable {
         /// The volume is full (ENOSPC, EDQUOT).
@@ -63,7 +63,7 @@ package final class FileStore {
     package static var defaultDestination: URL {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
-        return downloads.appendingPathComponent("Sill", isDirectory: true)
+        return downloads.appendingPathComponent("Ship", isDirectory: true)
     }
 
     /// The destination and its staging folder, made if they are missing (0755 and 0700). Neither may be a
@@ -168,12 +168,12 @@ package final class FileStore {
         var u = url
         var values = URLResourceValues()
         values.quarantineProperties = [
-            kLSQuarantineAgentNameKey as String: "Sill",
+            kLSQuarantineAgentNameKey as String: "Ship",
             kLSQuarantineAgentBundleIdentifierKey as String: agentBundleID,
             kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,
         ]
         do { try u.setResourceValues(values) } catch { throw Failure.cantSave("quarantine: \(error.localizedDescription)") }
-        let from = "\(SafeText.label(device)), through Sill"
+        let from = "\(SafeText.label(device)), through Ship"
         if let plist = try? PropertyListSerialization.data(fromPropertyList: [from], format: .binary, options: 0) {
             _ = plist.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:kMDItemWhereFroms", $0.baseAddress, plist.count, 0, XATTR_NOFOLLOW) }
         }
@@ -204,7 +204,7 @@ package final class FileStore {
         guard lstat(url.path, &st) == 0 else { return "That folder can’t be found." }
         if (st.st_mode & S_IFMT) == S_IFLNK { return "Choose the folder itself, not an alias or a link to it." }
         guard (st.st_mode & S_IFMT) == S_IFDIR else { return "Choose a folder." }
-        guard access(url.path, W_OK) == 0 else { return "Sill can’t save files in that folder." }
+        guard access(url.path, W_OK) == 0 else { return "Ship can’t save files in that folder." }
         return nil
     }
 

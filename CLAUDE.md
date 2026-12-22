@@ -1,10 +1,15 @@
-# Sill
+# Ship
 
-Open-source, free app that streams individual Mac app windows to iPhone and iPad
-(designed for iPhone Duo first), with a free Mac companion. Tip jar, no
-subscription, no servers. Read `docs/BRIEF.md` before doing product-level work.
+Streams a Mac's windows, or its whole desktop, to iPhone and iPad, iPhone Duo first: half-folded, it is a
+laptop. A personal fork of Sill (Saffsanity/sill, by Noah Saffer) for its owner's own devices, over Tailscale
+only. No servers. Read `docs/BRIEF.md` before doing product-level work; it is Sill's, and still holds where
+this file says nothing else.
 
-Formerly winstream; the folder still carries the old name.
+The product is Ship; the code, files, wire and ids say sill on purpose (2026-12-21). Everything a person
+reads says Ship: both apps' words, the Mac app's name, its log and its folders. Type names, targets, bundle
+ids, keychain items, `Sill.…` settings keys, `SILL_…` and `-Sill…` names, `sill://` and the ALPNs stay, so
+paired devices stay paired, macOS keeps its permissions and Sill's changes still merge. Never rename one of
+those, and never show one to a person. In docs/ and docs/steps/, "Sill" is this app before that day.
 
 This file stays lean (Noah, 2026-11-18): every turn of every agent reads it, so it holds rules and
 pointers only. What a file, folder or type does goes in docs/LAYOUT.md; a command, test hook or
@@ -46,9 +51,9 @@ Rules found in the steps that hold for all work (each where it is written):
 Every file and folder, what it holds and what checks it: docs/LAYOUT.md (this section until
 2026-11-18). The code: `Sources/StreamProtocol/` (the wire, shared by both sides),
 `Sources/SillAudio/` (the sound's encoder, decoder, packetizer and playout, linked by both sides),
-`Sources/SillHost/` (the host, `SillHostCore`), `Sources/SillMenuBar/` (Sill.app),
-`Sources/SillHostCLI/` (the CLI, `SillHost`) and `iOSClient/` (Sill for iPhone and iPad; a new file
-needs its four pbxproj entries by hand). Where the rest is written:
+`Sources/SillHost/` (the host, `SillHostCore`), `Sources/SillMenuBar/` (Ship.app),
+`Sources/SillHostCLI/` (the CLI, `SillHost`) and `iOSClient/` (Ship for iPhone and iPad; `Scripts/add-ios-file.py New.swift`
+puts a new file in the project). Where the rest is written:
 - docs/BUILD-AND-RUN.md — every command, test hook (`SILL_TEST_…`) and harness argument (`-Sill…`).
 - docs/COMPATIBILITY.md — the compatibility floor in full.
 - docs/DEVELOPMENT.md — building, running and testing from source, for people.
@@ -60,7 +65,7 @@ needs its four pbxproj entries by hand). Where the rest is written:
 ## Build and run
 
 Every command, test hook and harness argument: docs/BUILD-AND-RUN.md (this section until
-2026-11-18). Read it before running a host, Sill.app or a harness: its "never"s bind every test.
+2026-11-18). Read it before running a host, Ship.app or a harness: its "never"s bind every test.
 What every piece of work runs:
 
 ```
@@ -91,6 +96,12 @@ docs/COMPATIBILITY.md (this section until 2026-11-18). In short:
 
 - Swift, Apple frameworks only. No third-party dependencies unless a decision
   in `docs/BRIEF.md` says so. Zero operating costs is a hard rule.
+- The one exception (the owner, 2026-12-21: "connect to tailscale so that my phone doesn't have to be
+  connected to the VPN"): Tailscale's Go library in the iOS app, version pinned in `Tailscale/go.mod`, built by
+  `Scripts/build-tailscale.sh`, never in git. All of it stays behind `TailnetNode`; the app builds and runs
+  without it. No auth key in the code, log upload off, the Mac app links none of it. No test signs in to a tailnet.
+- The look is `ShipTheme.swift`: glass for controls only, never over the Mac's picture for more than a moment;
+  one white primary button a screen; yellow only for what needs the person.
 - Threading in the spike is by hand: capture queue → VT callback thread →
   network queue. Keep it explicit and commented rather than reaching for actors
   until the design settles.
@@ -101,9 +112,9 @@ docs/COMPATIBILITY.md (this section until 2026-11-18). In short:
 
 ## Decisions already made (don't relitigate without asking Noah)
 
-- Free app, tip jar, open source. Not paid, not subscription.
-- iCloud auto-pairing (same Apple Account, Mac just appears) for milestone 5.
-  Bonjour only for the spike.
+- Free app, tip jar, open source. Not paid, not subscription. (The tip jar and the App Store app are Sill's author's.)
+- Tailscale is the only way in since 482423e: no Bonjour, no router port, no relay of our own. That overtook
+  iCloud auto-pairing (milestone 5). A paired key is still what admits a device.
 - Native feel is the bar: Flighty-level polish, iOS conventions, Duo layouts.
 - License: Apache-2.0, LICENSE since PR #15, kept when the repository went
   public on 2026-09-26 (paid plan is gone, so no GPL/CLA needed).

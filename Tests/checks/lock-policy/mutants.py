@@ -7,10 +7,10 @@ F = "Sources/SillHost/LockPolicy.swift"
 S = "Sources/StreamProtocol/Switcher.swift"
 C = "Sources/StreamProtocol/Compatibility.swift"
 M = [
-    # The one display Sill makes while locked (PR #200, #298).
-    ("Sill's Desktop display made off console", F, "static func makesDesktopDisplay(_ r: Reading) -> Bool { r != .offConsole }",
+    # The one display Ship makes while locked (PR #200, #298).
+    ("Ship's Desktop display made off console", F, "static func makesDesktopDisplay(_ r: Reading) -> Bool { r != .offConsole }",
      "static func makesDesktopDisplay(_ r: Reading) -> Bool { true }"),
-    ("Sill's Desktop display not made at a locked screen", F, "static func makesDesktopDisplay(_ r: Reading) -> Bool { r != .offConsole }",
+    ("Ship's Desktop display not made at a locked screen", F, "static func makesDesktopDisplay(_ r: Reading) -> Bool { r != .offConsole }",
      "static func makesDesktopDisplay(_ r: Reading) -> Bool { r == .unlocked }"),
     # The readings.
     ("restrictive: the less restrictive", F, "static func restrictive(_ a: Reading, _ b: Reading) -> Reading { max(a, b) }",
@@ -243,7 +243,7 @@ M = [
     ("LockedMac: unlocking's timeout", S, "    public static let unlockingTimeout: Double = 4", "    public static let unlockingTimeout: Double = 40"),
     ("LockedMac: the password offered unpaired", S, '            return paired == true ? "To unlock it from here',
      '            return paired != false ? "To unlock it from here'),
-    ("LockedMac: the other user's words", S, '            return "Log in to your account to reactivate screen sharing with Sill."',
+    ("LockedMac: the other user's words", S, '            return "Log in to your account to reactivate screen sharing with Ship."',
      '            return "Log in on the Mac."'),
     ("LockedMac: the line's words", S, "is locked. Unlock it to see its windows.\"", "is locked.\""),
     ("LockedMac: no name for an empty one", S, '    private static func name(_ mac: String) -> String { mac.isEmpty ? "The Mac" : mac }',

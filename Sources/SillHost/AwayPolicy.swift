@@ -27,13 +27,15 @@ enum AwayPolicy {
         devicesAway.isEmpty ? current : devicesAway.allSatisfy { $0 }
     }
 
-    /// The line when the away quality becomes the target: "Away from home: every connected device is
-    /// away; streaming at Low · Standard (4 Mbps per 60 fps, points). The home quality stays Pro ·
-    /// Retina."
+    /// The line when every connected device is away: "Away from home: every connected device is away;
+    /// streaming at Balanced · Retina (15 Mbps per 60 fps, Retina)." With a separate away quality, what
+    /// it stands in for too: "… streaming at Low · Standard (4 Mbps per 60 fps, points). The home quality
+    /// stays Pro · Retina."
     static func awayLine(_ c: HostConfig) -> String {
-        "Away from home: every connected device is away; streaming at \(title(c.awayBitrate, c.awayCaptureScale)) "
-            + "(\(HostConfig.mbps(c.awayBitrate)) Mbps per 60 fps, \(scaleWord(c.awayCaptureScale))). "
-            + "The home quality stays \(title(c.bitrate, c.captureScale))."
+        let pair = c.effective(away: true)
+        let line = "Away from home: every connected device is away; streaming at \(title(pair.bitrate, pair.captureScale)) "
+            + "(\(HostConfig.mbps(pair.bitrate)) Mbps per 60 fps, \(scaleWord(pair.captureScale)))."
+        return pair == c.effective(away: false) ? line : line + " The home quality stays \(title(c.bitrate, c.captureScale))."
     }
 
     /// The line when a device at home brings the home quality back: "Home quality again: a device

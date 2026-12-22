@@ -22,7 +22,7 @@ enum ConnectionList {
 
     /// The arrangement of an install whose person never chose one: tiles (Noah, 2026-10-27: "make tiles
     /// not list the default behavior of the app"; until then the list, Noah on issue #116). A choice
-    /// made with the switch beside the title or a saved Mac's menu is stored under `styleKey` and always
+    /// made in Settings (Show Macs As) or a saved Mac's menu is stored under `styleKey` and always
     /// wins (`storedStyle`), so only an install that never toggled changed with the default.
     static let defaultStyle: Style = .tiles
 
@@ -53,7 +53,7 @@ enum ConnectionList {
         macID ?? savedByName
     }
 
-    /// What a launch or a change of style (the switch beside the title, a saved Mac's menu, another Sill
+    /// What a launch or a change of style (Settings, a saved Mac's menu, another Sill
     /// window) does to the tiles' pictures: the files that go and the Macs whose kept picture shows
     /// (`previewPlan`).
     struct PreviewPlan: Equatable {
@@ -86,8 +86,9 @@ enum ConnectionList {
     // keeps the session's last keyframe with the parameter sets it came with (one frame, replaced at
     // each keyframe, dropped with the session) and decodes it at the session's end (KeyframePicture).
 
-    /// The picture's width at most, in points, and its scale: 640 pixels at most, as the tile shows it.
-    static let previewPoints: CGFloat = 320
+    /// The picture's width at most, in points, and its scale: 1280 pixels at most, as the first Mac's card shows it on
+    /// the iPhone Duo's upright half and an iPad (HomeLayout).
+    static let previewPoints: CGFloat = 640
     static let previewScale: CGFloat = 2
 
     /// The picture's size in pixels for a video of `video` pixels: at most `previewPoints` ×

@@ -3,7 +3,7 @@
 # transfers into the Mac's own FileHub over loopback (a stand-in Mac that reads its connections as StreamServer
 # does), on a scratch folder of its own under .build/checks/device-files (never ~/Downloads): files whole and
 # hashed, never more than the window unacknowledged, a cancel, a hold, a lost connection, the Mac's refusals and
-# stops, a folder, a file that cannot be read or shrinks, Sill's own copies deleted; and the ledger's rules.
+# stops, a folder, a file that cannot be read or shrinks, Ship's own copies deleted; and the ledger's rules.
 # Compiled with the files in module.txt as one module.
 #   Tests/checks/device-files/run.sh             compile and run the check
 #   Tests/checks/device-files/run.sh --mutants   one-line mutants of DeviceFiles.swift and the ledger; each must fail it

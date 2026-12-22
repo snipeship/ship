@@ -15,7 +15,7 @@ MUTANTS = [
     ("the driving device is sent the pointer too", "            guard controller != .client(client) else { return nil }\n", ""),
     ("x and y sent while outside", "MacPointer(inside: false, seen: seen)", "MacPointer(x: x, y: y, inside: false, seen: seen)"),
     ("inside ignores the window being off screen", "inside: f.inside && onScreen", "inside: f.inside"),
-    # Sill's own motion
+    # Ship's own motion
     ("sillMoved opens no settle", "        control.sillMoved(now: now)\n", ""),
     # The window's re-read
     ("a re-read at every sample", "if !rereading, (moved && watched && since >= rereadAfterMove) || since >= rereadAnyway {", "if !rereading {"),

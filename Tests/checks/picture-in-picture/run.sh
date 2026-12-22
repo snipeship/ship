@@ -1,5 +1,5 @@
 #!/bin/bash
-# PictureInPicturePolicy (iOSClient/PictureInPicturePolicy.swift) on its own: when Sill lets iOS take a
+# PictureInPicturePolicy (iOSClient/PictureInPicturePolicy.swift) on its own: when Ship lets iOS take a
 # window's picture into Picture in Picture as the person leaves (issue #291), what counts as watched, heard
 # and running while it shows, the pause and what ends it; 20,000 random sets of windows and 20,000 random
 # lives of one window against the invariants.

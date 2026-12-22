@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import module
 F = "Sources/SillHost/PrivacyPolicy.swift"
 M = [
-    # Who acts (the review of PR #402, finding 1): Sill.app itself alone.
+    # Who acts (the review of PR #402, finding 1): Ship.app itself alone.
     ("the bare binary and the CLI lock for real", F, "-> Bool { bundled && !synthetic }", "-> Bool { !synthetic }"),
-    ("Sill.app with --synthetic locks for real", F, "-> Bool { bundled && !synthetic }", "-> Bool { bundled }"),
+    ("Ship.app with --synthetic locks for real", F, "-> Bool { bundled && !synthetic }", "-> Bool { bundled }"),
     ("everything locks for real", F, "-> Bool { bundled && !synthetic }", "-> Bool { true }"),
     # The gate's reading.
     ("a gate with no reading yet reads as it says", F, "        guard established else { return .unknown }\n", ""),
@@ -143,7 +143,7 @@ M = [
      "            nextDropped = nil\n"),
     # Rule 10's displays.
     ("any display counts", F, "roles.contains(.screen) }", "!roles.isEmpty }"),
-    ("Sill's Desktop display counts before #200", F, "roles.contains(.screen) }", "roles.contains(.screen) || roles.contains(.sillDesktop) }"),
+    ("Ship's Desktop display counts before #200", F, "roles.contains(.screen) }", "roles.contains(.screen) || roles.contains(.sillDesktop) }"),
     ("macOS's stand-in counts (#298's Mac)", F, "roles.contains(.screen) }", "roles.contains(.screen) || roles.contains(.standIn) }"),
     # Settings' warning.
     ("the warning with the switch off", F, "        guard on else { return nil }\n        if noDisplay", "        if noDisplay"),

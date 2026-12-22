@@ -322,7 +322,7 @@ enum MockCatalog {
                             fetchDelay: 0.2, refusesChoices: false)
         case .noaccess:
             return MacMenus(topLevel: MacMenu(version: 3, app: "Code", bundleID: vscode, menus: [],
-                                              note: "Allow Accessibility for Sill on the Mac (System Settings › Privacy & Security › Accessibility)."),
+                                              note: "Allow Accessibility for Ship on the Mac (System Settings › Privacy & Security › Accessibility)."),
                             tree: [:], fetchDelay: 0.2, refusesChoices: false)
         case .none:
             return MacMenus(topLevel: MacMenu(version: 3, menus: []), tree: [:], fetchDelay: 0.2, refusesChoices: false)
@@ -441,7 +441,7 @@ enum MockCatalog {
         // Open Apps on the Virtual Desktop (2026-11-29): its row under the Virtual Desktop's, on in each case above (the
         // Mac's default), disabled while the Virtual Desktop is off; and turned off with the Virtual Desktop on.
         case vdeskappsoff    // the Virtual Desktop on and shown, Open Apps on the Virtual Desktop off
-        case nosound         // a Mac without sound (Sill for Mac 0.5.1): the row off and disabled, "Update Sill…", no Mute
+        case nosound         // a Mac without sound (Ship for Mac 0.5.1): the row off and disabled, "Update Ship…", no Mute
     }
 
     /// The away and link cases: the Mac's two qualities (home Pro · Retina, away Low · Standard unless
@@ -689,24 +689,39 @@ enum MockCatalog {
         case homecode        // the home card's typed path, empty
         case homecodeerror   // the typed path after a wrong code: "That code didn’t work… 4 tries left."
         case homelocked      // the Mac is locked (a Wired row over the cable): "Unlock Mac mini, then tap it again."
-        case homeopenonmac   // the Mac showed no code by itself: "…choose Pair iPhone or iPad… in the Sill menu…"
+        case homeopenonmac   // the Mac showed no code by itself: "…choose Pair a Device… in the Ship menu…"
         case homerevoked     // the Mac removed this device: its row reads Not paired
         case homecabledone   // paired over the cable, the session on its way: "Paired with Mac mini over the cable."
-        case homeolder       // a tap on an Update Sill row: "Mac mini runs an older Sill…"
+        case homeolder       // a tap on an Update Ship row: "Mac mini runs an older Ship…"
         case pairingrequired // Require pairing turned on while this device was connected without pairing
         case asleep          // the automatic reconnect's dials of a listed row not answered: "Mac mini isn’t answering. It may be asleep…" (issue #69)
         case tiles           // tiles with stored preview pictures and Home / Work / Other groups
+        // The home screen and the setup (with -SillTailnet, and -SillTailscaleApp 1 for the Tailscale app's tunnel).
+        case mac             // one saved Mac with its picture: the card alone
+        case macs            // three saved Macs: the first large, two as tiles (or rows, -Sill.connectionStyle list)
+        case opening         // that Mac being opened: "Opening through Tailscale…" with Cancel
+        case unreachable     // it did not answer: the reason over the card
+        case nopicture       // a saved Mac never opened: a drawing in its picture's place
+        case welcome         // no Mac yet: the first run, following -SillTailnet's state
+        case useapp          // Use the Tailscale app instead
+        case tailscale       // Tailscale's screen over a home with a Mac, in -SillTailnet's state
+        case choose          // Choose your Mac, from the stand-in tailnet
+        case homesettings    // the home screen's Settings
     }
 
     /// How the connect screen starts in a case: the card unfolded, on the typed path, and the
     /// viewfinder's stand-in. The home card unfolds from the client's `homeAsk` (ConnectScreen).
-    static func connectScreenOptions(_ c: ConnectCase) -> (adding: Bool, typed: Bool, scanner: CodeScanner.Mode) {
+    static func connectScreenOptions(_ c: ConnectCase) -> (adding: Bool, typed: Bool, scanner: CodeScanner.Mode, setup: ConnectScreen.Setup?, settings: Bool) {
         switch c {
-        case .addmac, .pairing: return (true, false, .placeholder)
-        case .addcode, .addcodeerror: return (true, true, .placeholder)
-        case .camera: return (true, false, .denied)
-        case .homecode, .homecodeerror: return (false, true, .placeholder)
-        default: return (false, false, .placeholder)
+        case .addmac, .pairing: return (true, false, .placeholder, nil, false)
+        case .addcode, .addcodeerror: return (true, true, .placeholder, nil, false)
+        case .camera: return (true, false, .denied, nil, false)
+        case .homecode, .homecodeerror: return (false, true, .placeholder, nil, false)
+        case .useapp: return (false, false, .placeholder, .app, false)
+        case .tailscale: return (false, false, .placeholder, .tailscale, false)
+        case .choose: return (false, false, .placeholder, .choose, false)
+        case .homesettings: return (false, false, .placeholder, nil, true)
+        default: return (false, false, .placeholder, nil, false)
         }
     }
 
@@ -784,11 +799,11 @@ enum MockCatalog {
             // the notice beside them. The message is the host's (DeviceGate's), for this device.
             client.macs = [mac("Mac mini", .wifi)]
             let goodbye = c == .update
-                ? Goodbye(reason: Goodbye.update, message: "Update Sill on your \(StreamClient.deviceWord) to keep using Mac mini. It needs version 1.2 or later.",
+                ? Goodbye(reason: Goodbye.update, message: "Update Ship on your \(StreamClient.deviceWord) to keep using Mac mini. It needs version 1.2 or later.",
                           minimumVersion: "1.2", reconnect: false)
                 // A reason this build does not know ("pairingRequired" is pairing at home's own now).
                 : Goodbye(reason: "pairAgain",
-                          message: "Mac mini now lets in only the devices it has paired with. On the Mac, choose Pair iPhone or iPad…, then scan its code with this \(StreamClient.deviceWord).",
+                          message: "Mac mini now lets in only the devices it has paired with. On the Mac, choose Pair a Device…, then scan its code with this \(StreamClient.deviceWord).",
                           reconnect: false)
             let outcome = GoodbyePolicy.outcome(goodbye, mac: "Mac mini", device: StreamClient.deviceWord, saved: false)
             client.status = outcome.text
@@ -884,6 +899,17 @@ enum MockCatalog {
             }
             client.macPreviews = ["HOMEPAIRING8": thumbnail(seed: 0, size: size), "HOMEPAIRING6": thumbnail(seed: 1, size: size),
                                   "A3C5HR4RBV67YR21": thumbnail(seed: 2, size: size)]
+        case .mac, .opening, .unreachable, .nopicture, .tailscale, .homesettings, .macs:
+            client.macs = [remote("MacBook Pro", "HOMEPAIRING1")]
+            if c != .nopicture { client.macPreviews = ["HOMEPAIRING1": thumbnail(seed: 0, size: CGSize(width: 1280, height: 800))] }
+            if c == .opening { client.status = "Connecting to MacBook Pro remotely…" }
+            if c == .unreachable { client.status = RemoteCopy.dialFailure(.noAnswer, mac: "MacBook Pro", candidate: nil, vpnName: "Tailscale", device: device) }
+            if c == .macs {
+                client.macs += [remote("Mac mini", "HOMEPAIRING2"), remote("Studio", "HOMEPAIRING3")]
+                client.macPreviews["HOMEPAIRING2"] = thumbnail(seed: 1, size: CGSize(width: 640, height: 400))
+            }
+        case .welcome, .useapp, .choose:
+            break
         }
         // `-SillRecordingNote ended|left|…`: the note after a session ended while it recorded (#284), kept.
         client.mockRecording(nil, note: UserDefaults.standard.string(forKey: "SillRecordingNote"))

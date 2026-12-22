@@ -1,7 +1,8 @@
 import UIKit
 
-/// The app delegate SwiftUI gives `SillApp` (`@UIApplicationDelegateAdaptor`): it implements nothing
-/// but `buildMenu(with:)`, which SwiftUI's own delegate calls for each build of a menu system, to put
+/// The app delegate SwiftUI gives `SillApp` (`@UIApplicationDelegateAdaptor`). It implements two things: the launch, where
+/// Ship's own place on the tailnet comes up before the first screen dials a Mac through it (TailnetNode), and
+/// `buildMenu(with:)`, which SwiftUI's own delegate calls for each build of a menu system, to put
 /// the Mac's menus in the iPad's menu bar (docs/menu-bar-plan.md §7.4). SwiftUI keeps its own handling
 /// of scenes and of `sill://` links (ContentView's `onOpenURL`).
 ///
@@ -10,6 +11,11 @@ import UIKit
 /// nothing says which window's session the bar's choices would reach), or when the window's session
 /// has no menus.
 final class SillAppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        TailnetNode.shared.launch()
+        return true
+    }
+
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }

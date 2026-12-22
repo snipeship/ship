@@ -609,9 +609,9 @@ do {
     // The words: the Mac's name in the title and the footnote, ⌘Q's exception, the layout it is made for.
     let title = K.Copy.title(mac: "Mac mini"), note = K.Copy.footnote(mac: "Mac mini")
     check("MacKeyCommands.Copy: \"\(title)\"", title == "Send ⌘ Shortcuts to Mac mini")
-    check("MacKeyCommands.Copy.footnote: where the shortcuts go, ⌘Q stays Sill's, the US layout and the way out",
+    check("MacKeyCommands.Copy.footnote: where the shortcuts go, ⌘Q stays Ship's, the US layout and the way out",
           note.hasPrefix("⌘W, ⌘C, ⌘V and the other ⌘ shortcuts you type go to Mac mini")
-            && note.contains("⌘Q still quits Sill.") && note.contains("US keyboard layout") && note.hasSuffix("so turn this off."))
+            && note.contains("⌘Q still quits Ship.") && note.contains("US keyboard layout") && note.hasSuffix("so turn this off."))
 }
 
 print(fails == 0 ? "ok: \(passes) checks" : "FAILED: \(fails) of \(passes + fails) checks")

@@ -1,5 +1,5 @@
 #!/bin/bash
-# DeviceIdlePolicy (iOSClient/DeviceIdlePolicy.swift) on its own: when Sill holds the device's own
+# DeviceIdlePolicy (iOSClient/DeviceIdlePolicy.swift) on its own: when Ship holds the device's own
 # auto-lock off (PR #230, towards issue #134): while one of its windows the person can see streams,
 # until 10 minutes after the person last used it; then 20,000 random sets of windows against the
 # invariants.

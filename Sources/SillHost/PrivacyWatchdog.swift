@@ -102,7 +102,7 @@ final class PrivacyWatchdog: @unchecked Sendable {
     /// Where the last reopening is remembered (seconds since 1970): ~/Library/Application Support/Sill/privacy-watchdog.
     private static var recordURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Sill", isDirectory: true).appendingPathComponent("privacy-watchdog")
+            .appendingPathComponent("Ship", isDirectory: true).appendingPathComponent("privacy-watchdog")
     }
 
     /// When the watchdog last opened Sill again; nil for never. Sill.app only (PrivacyScreen reads it at launch).

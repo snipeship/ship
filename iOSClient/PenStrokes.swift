@@ -315,7 +315,7 @@ struct PencilSettings: Equatable {
     /// The words under Pencil Pressure and Tilt: what it does, or why a Pencil is the mouse.
     static func pressureFootnote(on: Bool, hostPencil: Int?, mac: String) -> String {
         guard on else { return "Apple Pencil works as a mouse while this is off." }
-        guard macTakes(hostPencil) else { return "Update Sill on \(mac) to use this." }
+        guard macTakes(hostPencil) else { return "Update Ship on \(mac) to use this." }
         return "Apple Pencil draws with pressure and tilt in Mac apps that support drawing tablets."
     }
     static let ignoreFingersFootnote =

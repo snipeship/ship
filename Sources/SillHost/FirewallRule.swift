@@ -8,7 +8,7 @@ import Foundation
 /// executable's path fixed it.
 ///
 /// This turns what `socketfilterfw` answers, asked read-only and without privileges (FirewallCheck),
-/// into a verdict and its words: the line in Sill.app's Settings › General with the Terminal command
+/// into a verdict and its words: the line in Sill.app's Settings › Devices with the Terminal command
 /// that unblocks Sill, the status menu's "Devices Can’t Connect", the log's lines. A rule that blocks
 /// the running executable or its bundle counts while the firewall is on, and so does Block all
 /// incoming connections, which leaves no app's own rule any say. Pure: Foundation alone, checked by
@@ -90,7 +90,7 @@ package enum FirewallRule {
         /// Its answers could not be read, and why.
         case unknown(String)
 
-        /// Devices on the network cannot connect: Settings › General and the menu say so.
+        /// Devices on the network cannot connect: Settings › Devices and the menu say so.
         package var blocksDevices: Bool {
             switch self {
             case .blocks, .blocksAll: return true
@@ -307,7 +307,7 @@ package enum FirewallRule {
             return paths.isEmpty ? nil : paths
         }
 
-        /// `command` as Settings › General shows it: the tool on the first line, then each
+        /// `command` as Settings › Devices shows it: the tool on the first line, then each
         /// `--unblockapp` and its path on a line of its own, after the shell's line continuation (" \\"),
         /// so a line never breaks inside an option ("--" over "unblockapp", as a wrapped line did) and
         /// the lines, selected and pasted into Terminal, are still the one command. Copy copies
@@ -325,11 +325,11 @@ package enum FirewallRule {
             switch (executable, name) {
             case (.some, .some(let name)): return "\(name) and its executable"
             case (nil, .some(let name)): return name
-            default: return "Sill’s executable"
+            default: return "Ship’s executable"
             }
         }
 
-        /// Settings › General's line, while devices cannot connect: what is blocked and why it
+        /// Settings › Devices's line, while devices cannot connect: what is blocked and why it
         /// matters, then "In Terminal:" over the command (`command`), or where to turn Block all off.
         package static func paneLine(_ verdict: Verdict) -> String? {
             switch verdict {
@@ -365,9 +365,9 @@ package enum FirewallRule {
                 return paneLine(new).map { "Firewall: " + lowercasedFirst($0) }
             case .off, .allows:
                 guard old?.blocksDevices == true else { return nil }
-                return "Firewall: the macOS firewall no longer blocks devices from connecting to Sill."
+                return "Firewall: the macOS firewall no longer blocks devices from connecting to Ship."
             case .unknown(let why):
-                return "Firewall: couldn’t read the macOS firewall’s settings (\(why)), so Sill can’t tell whether it blocks devices."
+                return "Firewall: couldn’t read the macOS firewall’s settings (\(why)), so Ship can’t tell whether it blocks devices."
             }
         }
 
@@ -446,7 +446,7 @@ package enum FirewallRule {
     package static func testSource(_ value: String?, testHost: Bool) -> (source: TestSource?, line: String?) {
         guard let value, !value.isEmpty else { return (nil, nil) }
         guard testHost else {
-            return (nil, "SILL_TEST_FIREWALL ignored: only a test host takes it (one that does not advertise and is not Sill.app itself).")
+            return (nil, "SILL_TEST_FIREWALL ignored: only a test host takes it (one that does not advertise and is not Ship.app itself).")
         }
         if value.hasPrefix("/") {
             return (.file(value), "Test firewall: the macOS firewall is never asked; its answers are canned (the word in \(value), read at each check).")

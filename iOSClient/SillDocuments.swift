@@ -7,7 +7,7 @@ import Foundation
 /// the saved Macs, the tile pictures) ever can. `Tests/checks/recording` fails if any other file of the iOS app
 /// names the Documents directory.
 ///
-/// - Sill Recordings (#284): the stream's movies. `completeUnlessOpen`: readable only while the device is
+/// - Recordings (#284; "Sill Recordings" until the app became Ship): the stream's movies. `completeUnlessOpen`: readable only while the device is
 ///   unlocked, and a movie open at the lock may still be finished. Ordinary documents otherwise: in the device's
 ///   backups, deleted with Sill (decision 10).
 /// - From ‹Mac› (#417, files from a Mac; `fromMac`): `complete`, as DeviceFilesCopy names it from the Mac's name
@@ -20,14 +20,14 @@ import Foundation
 /// into a Documents folder.
 enum SillDocuments {
     enum Folder: Equatable {
-        /// "Sill Recordings": the recordings of the stream.
+        /// "Recordings": the recordings of the stream.
         case recordings
     }
 
     /// The folder's name in Files.
     static func name(_ folder: Folder) -> String {
         switch folder {
-        case .recordings: return "Sill Recordings"
+        case .recordings: return "Recordings"
         }
     }
 
@@ -46,9 +46,19 @@ enum SillDocuments {
     /// The folder, made with its protection when it is not there yet.
     static func make(_ folder: Folder) throws -> URL {
         let url = url(folder)
+        carryOver(folder, to: url)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: protection(folder)])
         return url
+    }
+
+    /// The folder's name while the app was called Sill: its movies come along, once, by a rename in the same volume.
+    /// Nothing is moved when the new folder is already there, and nothing is ever deleted.
+    private static func carryOver(_ folder: Folder, to url: URL) {
+        let old = URL.documentsDirectory.appending(path: "Sill Recordings", directoryHint: .isDirectory)
+        let files = FileManager.default
+        guard folder == .recordings, files.fileExists(atPath: old.path), !files.fileExists(atPath: url.path) else { return }
+        try? files.moveItem(at: old, to: url)
     }
 
     /// Gives a file in `folder` the folder's protection (a movie AVFoundation made there).
@@ -83,6 +93,6 @@ enum SillDocuments {
     static var incoming: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support", isDirectory: true)
-        return support.appendingPathComponent("Sill/Incoming", isDirectory: true)
+        return support.appendingPathComponent("Ship/Incoming", isDirectory: true)
     }
 }

@@ -51,6 +51,16 @@ grid.
   same Apple Account just appears. Manual "add by address" as fallback.
 - Remote: v1 is LAN + works-through-Tailscale-if-you-have-it. CloudKit
   signaling + ICE hole punching later, still no servers we run.
+- Remote, 2026-12-21, for Ship: the iPhone app can join the owner's tailnet by itself, with Tailscale's
+  own Go library (`tailscale.com/tsnet`, pinned in Tailscale/go.mod), so no VPN has to be on. **The one
+  third-party dependency**, against "Apple frameworks only": joining a tailnet needs WireGuard, NAT
+  traversal and Tailscale's control protocol, which no Apple framework has, and Tailscale's app offers
+  another app no way in. What keeps it small: it is optional (without Scripts/build-tailscale.sh the
+  app builds without it and uses the Tailscale app, as before), it is only a road (Ship's own pairing and
+  pinned keys decide who is let in, exactly as on any other), its logs go nowhere, it runs no server of
+  ours, and it costs nothing. What it costs: about 17 MB of app, Go to build it, updates to follow
+  (security fixes above all), the licences in Tailscale/NOTICES.txt, and an export compliance decision
+  (docs/app-store-metadata.md §6). The Mac's app does not have it.
 - Input: touch, keyboard, Pencil-as-pointer via CGEvents on the Mac.
   Companion needs Screen Recording + Accessibility permissions.
 - License: Apache-2.0, final since the repository went public on 2026-09-26

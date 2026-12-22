@@ -159,7 +159,7 @@ package final class SessionLock: @unchecked Sendable {
 
     private func registerConsole() {
         var context = SCDynamicStoreContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
-        guard let store = SCDynamicStoreCreate(nil, "Sill" as CFString, { _, _, _ in
+        guard let store = SCDynamicStoreCreate(nil, "Ship" as CFString, { _, _, _ in
             SessionLock.shared.look(cause: "the console's user")         // on `queue` (the store's queue)
         }, &context) else { return }
         let key = SCDynamicStoreKeyCreateConsoleUser(nil)

@@ -592,7 +592,7 @@ enum DiscoveryPolicy {
             case .cableSettling: return "the cable appeared; waiting for it to settle"
             case .upTooSoon: return "the cable is up, but the last move to it was under 5 s ago"
             case .cableFailing: return "the cable is up, but the last move to it did not complete; the next waits longer"
-            case .cableRefused: return "the cable reaches another Mac, or another launch of Sill; not tried again until it is plugged in again"
+            case .cableRefused: return "the cable reaches another Mac, or another launch of Ship; not tried again until it is plugged in again"
             case .noWifi: return "the cable went away, and the Mac is not on Wi\u{2011}Fi"
             case .downTooSoon: return "the cable went away, but the last move to Wi\u{2011}Fi was under 5 s ago"
             case .lost: return "Wi\u{2011}Fi's path is gone, and there is no cable"
@@ -753,7 +753,7 @@ enum DiscoveryPolicy {
     static func reconnectLine(mac: String, failed: Int, direct: Bool) -> String {
         if failed >= reconnectDials { return "Stopped trying to reach \(mac). Tap it to try again." }
         if failed >= reconnectQuietAfter {
-            return "\(mac) isn\u{2019}t answering. It may be asleep. Sill keeps trying, or tap it to try now."
+            return "\(mac) isn\u{2019}t answering. It may be asleep. Ship keeps trying, or tap it to try now."
         }
         return direct ? "Reconnecting to \(mac) directly\u{2026}" : "Reconnecting to \(mac)\u{2026}"
     }
@@ -831,8 +831,6 @@ enum DiscoveryPolicy {
 
     // MARK: Saved Macs away from home (docs/remote-access-plan.md §7.3–7.4)
 
-    /// A saved Mac that no browser lists shows as a Remote row once the network has had this long.
-    static let remoteWait = 3.0
     /// After a session ends by itself, automatic remote dials stop this long after the loss.
     static let redialWindow = 120.0
     /// A failed automatic remote dial is tried again after 2, 4, 8, then every 10 s.
@@ -847,19 +845,13 @@ enum DiscoveryPolicy {
         return saved.filter { !listedIDs.contains($0.macID) }
     }
 
-    /// Whether an automatic remote dial of a lost saved Mac is due now, or when to look again. Never
+    /// Whether an automatic remote dial of a lost saved Mac is due. Never
     /// while a network or Direct row lists it (the row takes it), never once `redialWindow` has
-    /// passed. Due `remoteWait` after the loss (`directWait`, the wait an automatic reconnect gives
-    /// a Direct row, for a Mac remembered with Direct Wireless on), and not within `networkGrace` of
-    /// the network last listing it, the moment its row went (`NetworkSightings.leftAt`; a Mac the
-    /// network listed moments ago is taken to be blinking, not gone) unless this device's path
-    /// changed since the loss (it left home, or Wi‑Fi became cellular).
-    static func remoteDialDue(listed: Bool, lostAt: Double, networkLeftAt: Double?, rememberedDirect: Bool,
-                              pathChangedSinceLoss: Bool, now: Double) -> (dial: Bool, recheckAt: Double?) {
-        guard !listed, now < lostAt + redialWindow else { return (false, nil) }
-        var due = lostAt + (rememberedDirect ? directWait : remoteWait)
-        if !pathChangedSinceLoss, let left = networkLeftAt { due = max(due, left + networkGrace) }
-        return now >= due ? (true, nil) : (false, due)
+    /// passed. Otherwise at once, beside the search at home: a row that shows meanwhile takes over
+    /// (StreamClient.reconnectIfListed), so a Mac at home costs a dial that is dropped, and one away
+    /// comes back without the seconds a wait for the network would add.
+    static func remoteDialDue(listed: Bool, lostAt: Double, now: Double) -> Bool {
+        !listed && now < lostAt + redialWindow
     }
 
     /// The wait before the next automatic remote dial after `failures` failed ones.
@@ -1013,7 +1005,7 @@ enum DiscoveryPolicy {
             case .method(let m): return m?.word
             case .notPaired, .openDoor: return "Not paired"
             case .pairsOverCable: return Method.wired.word
-            case .updateSill: return "Update Sill"
+            case .updateSill: return "Update Ship"
             }
         }
 
@@ -1031,7 +1023,7 @@ enum DiscoveryPolicy {
             case .notPaired: return "Pairs with a code \(name) shows, then connects."
             case .openDoor: return "Connects without pairing: \(name) lets any device in."
             case .pairsOverCable: return "Pairs over the USB cable, then connects."
-            case .updateSill: return "\(name)\u{2019}s Sill is too old for this \(device)."
+            case .updateSill: return "\(name)\u{2019}s Ship is too old for this \(device)."
             }
         }
     }
@@ -1115,7 +1107,7 @@ enum DiscoveryPolicy {
 
     /// The status line after a tap that dialed nothing because the Mac's Sill is too old.
     static func updateSillStatus(mac: String) -> String {
-        "\(mac) runs an older Sill. Update Sill on the Mac to connect."
+        "\(mac) runs an older Ship. Update Ship on the Mac to connect."
     }
 
     /// Whether this device's connection runs over the USB cable to the Mac, as this device sees it
@@ -1387,7 +1379,7 @@ enum DiscoveryPolicy {
         case pairedOverCable
         /// The Mac shows its code now: the home card, to scan it or type it.
         case shown
-        /// The Mac showed no code by itself: choose Pair iPhone or iPad… on the Mac.
+        /// The Mac showed no code by itself: choose Pair a Device… on the Mac.
         case openOnMac
         /// The Mac is locked.
         case locked
@@ -1546,7 +1538,7 @@ enum DiscoveryPolicy {
         }
         /// Pair This iPad…'s errors over a stream at home, where no row can be tapped: the Mac
         /// could not prove it knows the code; nothing answered the pairing connection. (A refused
-        /// code says what the remote path's does: choose Pair iPhone or iPad… on the Mac.)
+        /// code says what the remote path's does: choose Pair a Device… on the Mac.)
         static func proofFailedOverStream(mac: String) -> String {
             "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code."
         }
@@ -1557,13 +1549,13 @@ enum DiscoveryPolicy {
         static func overlayAsking(mac: String) -> String { "Asking \(mac) for a code\u{2026}" }
         static func overlayShowing(mac: String) -> String { "\(mac) is showing a code now." }
         static func overlayOpenOnMac(mac: String) -> String {
-            "\(mac) didn\u{2019}t show a code by itself. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu."
+            "\(mac) didn\u{2019}t show a code by itself. On the Mac, choose Pair a Device\u{2026} in the Ship menu."
         }
         static func overlayLocked(mac: String, device: String) -> String {
             "Unlock \(mac), then choose Pair This \(device)\u{2026} again."
         }
         static func openOnMac(mac: String) -> String {
-            "\(mac) didn\u{2019}t show a code. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            "\(mac) didn\u{2019}t show a code. On the Mac, choose Pair a Device\u{2026} in the Ship menu, then tap \(mac) again."
         }
         static func locked(mac: String) -> String { "Unlock \(mac), then tap it again." }
         static func removed(mac: String, device: String) -> String { "\(mac) removed this \(device). Tap it to pair again." }
@@ -1583,16 +1575,16 @@ enum DiscoveryPolicy {
         /// or a closed code the Mac keeps this device quiet (a cancel on the Mac, a stop), so the
         /// words send the person to its menu first; after an expiry a tap is enough.
         static func stopped(mac: String) -> String {
-            "\(mac) stopped pairing after too many wrong codes. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            "\(mac) stopped pairing after too many wrong codes. On the Mac, choose Pair a Device\u{2026} in the Ship menu, then tap \(mac) again."
         }
         static func expired(mac: String) -> String { "That code expired. Tap \(mac) for a new one." }
         static func closed(mac: String) -> String {
-            "That code no longer works. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            "That code no longer works. On the Mac, choose Pair a Device\u{2026} in the Ship menu, then tap \(mac) again."
         }
         static func proofFailed(mac: String) -> String {
             "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code. Tap it to try again."
         }
         /// Nothing answered the ask or a proof at the row (it went, or Sill quit meanwhile).
-        static func noAnswer(mac: String) -> String { "\(mac) didn\u{2019}t answer. Check that Sill is open on it, then tap it again." }
+        static func noAnswer(mac: String) -> String { "\(mac) didn\u{2019}t answer. Check that Ship is open on it, then tap it again." }
     }
 }

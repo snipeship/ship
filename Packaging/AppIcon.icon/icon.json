@@ -1,97 +1,221 @@
 {
-  "fill" : {
-    "linear-gradient" : [
-      "srgb:0.10196,0.10196,0.10980,1.00000",
-      "srgb:0.00000,0.00000,0.00000,1.00000"
-    ],
-    "orientation" : {
-      "start" : {
-        "x" : 0.5,
-        "y" : 0
-      },
-      "stop" : {
-        "x" : 0.5,
-        "y" : 1
-      }
-    }
-  },
-  "groups" : [
+  "fill-specializations": [
     {
-      "layers" : [
-        {
-          "glass" : false,
-          "image-name" : "window.svg",
-          "name" : "window"
-        },
-        {
-          "glass" : false,
-          "image-name" : "ipad-screen.svg",
-          "name" : "ipad-screen"
-        },
-        {
-          "glass" : true,
-          "image-name" : "ipad.svg",
-          "name" : "ipad"
+      "value": {
+        "linear-gradient": [
+          "srgb:0.05490,0.43137,0.57647,1.00000",
+          "srgb:0.02353,0.19608,0.29020,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
         }
-      ],
-      "name" : "iPad",
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 1
-      },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0
       }
     },
     {
-      "layers" : [
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.07843,0.20784,0.26667,1.00000",
+          "srgb:0.01176,0.05098,0.07843,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Rim",
+      "layers": [
         {
-          "glass" : false,
-          "image-name" : "imac-screen.svg",
-          "name" : "imac-screen"
-        },
+          "glass": true,
+          "image-name": "rim.svg",
+          "name": "rim"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.6
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Light",
+      "layers": [
         {
-          "fill-specializations" : [
+          "glass": true,
+          "image-name": "glints.svg",
+          "name": "glints",
+          "fill-specializations": [
             {
-              "appearance" : "tinted",
-              "value" : {
-                "linear-gradient" : [
-                  "srgb:0.88000,0.88000,0.90000,1.00000",
-                  "srgb:0.62000,0.62000,0.66000,1.00000"
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.85098,0.92549,0.94902,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "View",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "sea.svg",
+          "name": "sea",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.14118,0.33725,0.43529,1.00000",
+                  "srgb:0.01176,0.05882,0.09804,1.00000"
                 ],
-                "orientation" : {
-                  "start" : {
-                    "x" : 0,
-                    "y" : 0
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
                   },
-                  "stop" : {
-                    "x" : 1,
-                    "y" : 1
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.36078,0.36078,0.37647,1.00000",
+                  "srgb:0.11765,0.11765,0.13333,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
                   }
                 }
               }
             }
-          ],
-          "glass" : true,
-          "image-name" : "imac.svg",
-          "name" : "imac"
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "sun.svg",
+          "name": "sun",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.94510,0.96863,0.97255,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "sky.svg",
+          "name": "sky",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.03137,0.10196,0.16863,1.00000",
+                  "srgb:0.24314,0.46275,0.56471,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 0.56
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.41569,0.41569,0.43922,1.00000",
+                  "srgb:0.65098,0.65098,0.67451,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 0.56
+                  }
+                }
+              }
+            }
+          ]
         }
       ],
-      "name" : "iMac",
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
       }
     }
   ],
-  "supported-platforms" : {
-    "squares" : "shared"
+  "supported-platforms": {
+    "squares": "shared"
   }
 }

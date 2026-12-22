@@ -11,8 +11,8 @@ Run 6 (2026-11-24) added those of rule 15, the pointer hidden while the black is
 Noah asked: Settings' wait (5 s by default, or 30), its hint, a key or click after the last device left lighting the
 screen with no lock to follow, the hold's bound still the lock's own wait.
 
-Run 7 (2026-11-26) added those of rule 15 renewed: the pointer's hide made again while Sill has it hidden, after the
-displays changed, a step or Sill's warp whatever it reads, at a look only when it reads as showing and at most twice in a
+Run 7 (2026-11-26) added those of rule 15 renewed: the pointer's hide made again while Ship has it hidden, after the
+displays changed, a step or Ship's warp whatever it reads, at a look only when it reads as showing and at most twice in a
 row, each line once per cause and read in a raise; its constants, words, statistics keys and the test file's words.
 
 Run 9 (2026-11-29) added those of PR #400's known defects: a dropped connection's 30 s cover (Departure, `dropped`,
@@ -32,7 +32,7 @@ clauses (above everything G0 saw hidden, above the screen saver's level: the ass
 the third clause decides for them; they name what G0 measured); `quit`'s `displaysHoldSince = nil` (as its wait's and
 hold's: nothing acts after a quit).
 
-2026-11-29 (branch vd-keep) added those of rule 6, the Virtual Desktop first: at the wait's end the dark holds while Sill's
+2026-11-29 (branch vd-keep) added those of rule 6, the Virtual Desktop first: at the wait's end the dark holds while Ship's
 own display goes, until the displays have been still, at most `displaysHold`; the lock's hold first; a key, a return, a
 change of scope and the Mac taken back end it; its constants and its line."""
 import os, sys
@@ -41,10 +41,10 @@ import module
 F = "Sources/SillHost/DarkenPolicy.swift"
 P = "Sources/SillHost/PrivacyPolicy.swift"
 M = [
-    # Rule 14: only Sill.app itself darkens, the lock's rule (the review of PR #400, follow-up 1).
+    # Rule 14: only Ship.app itself darkens, the lock's rule (the review of PR #400, follow-up 1).
     ("the bare binary and the CLI darken for real (--synthetic alone decides)", F,
      "PrivacyPolicy.locksForReal(synthetic: synthetic, bundled: bundled)", "!synthetic"),
-    ("Sill.app with --synthetic darkens for real", F, "PrivacyPolicy.locksForReal(synthetic: synthetic, bundled: bundled)", "bundled"),
+    ("Ship.app with --synthetic darkens for real", F, "PrivacyPolicy.locksForReal(synthetic: synthetic, bundled: bundled)", "bundled"),
     ("everything darkens for real", F, "PrivacyPolicy.locksForReal(synthetic: synthetic, bundled: bundled)", "true"),
     ("the dry run's raise says test host", F, '"Privacy (dry run): would darken \\(displays(screens)); nothing is drawn."',
      '"Privacy (test host): would darken \\(displays(screens)); nothing is drawn."'),
@@ -69,7 +69,7 @@ M = [
     ("a level the lock screen covers fits", F, "\n            && probeLockScreen.allSatisfy { level < $0 }", ""),
     ("the assistive level fits", F, "level > probeSameLevel && level > assistiveLevel", "level > probeSameLevel && level >= assistiveLevel"),
     ("the lock screen's own level fits", F, "probeLockScreen.allSatisfy { level < $0 }", "probeLockScreen.allSatisfy { level <= $0 }"),
-    # Rule 7: which events count, and which are Sill's own (G0's step 4).
+    # Rule 7: which events count, and which are Ship's own (G0's step 4).
     ("a key is only a move", F, "        case 10: return .key", "        case 10: return .move"),
     ("a modifier alone is a key", F, "        case 10: return .key", "        case 10, 12: return .key"),
     ("a key's up is a key too", F, "        case 10: return .key", "        case 10, 11: return .key"),
@@ -79,15 +79,15 @@ M = [
     ("a drag is nothing", F, "        case 5, 6, 7, 27, 22: return .move", "        case 5, 22: return .move"),
     ("the observer misses scrolls", F, "static let watchedEventTypes = [10, 1, 3, 25, 5, 6, 7, 27, 22]", "static let watchedEventTypes = [10, 1, 3, 25, 5, 6, 7, 27]"),
     ("the observer asks for key ups", F, "static let watchedEventTypes = [10, 1, 3, 25, 5, 6, 7, 27, 22]", "static let watchedEventTypes = [10, 11, 1, 3, 25, 5, 6, 7, 27, 22]"),
-    ("Sill's own events known by the tag alone", F, "userData == eventTag || sourcePID == ownPID", "userData == eventTag"),
-    ("Sill's own events known by the process alone", F, "userData == eventTag || sourcePID == ownPID", "sourcePID == ownPID"),
-    ("a person's hardware counted Sill's", F, "userData == eventTag || sourcePID == ownPID", "userData == eventTag || sourcePID == ownPID || sourcePID == 0"),
-    ("any tag counted Sill's", F, "userData == eventTag || sourcePID == ownPID", "userData != 0 || sourcePID == ownPID"),
-    # Settings › Devices: the two switches as the scope.
+    ("Ship's own events known by the tag alone", F, "userData == eventTag || sourcePID == ownPID", "userData == eventTag"),
+    ("Ship's own events known by the process alone", F, "userData == eventTag || sourcePID == ownPID", "sourcePID == ownPID"),
+    ("a person's hardware counted Ship's", F, "userData == eventTag || sourcePID == ownPID", "userData == eventTag || sourcePID == ownPID || sourcePID == 0"),
+    ("any tag counted Ship's", F, "userData == eventTag || sourcePID == ownPID", "userData != 0 || sourcePID == ownPID"),
+    # Settings › Privacy: the two switches as the scope.
     ("on whatever the switch says", F, "        guard on else { return .off }\n", ""),
     ("only away the wrong way round", F, "return onlyAway ? .away : .any", "return onlyAway ? .any : .away"),
     # Rule 13: the screens.
-    ("Sill's Desktop display and the stand-in covered", F, "madeByStage: $0.madeByStage) == .screen", "madeByStage: $0.madeByStage) != .stage"),
+    ("Ship's Desktop display and the stand-in covered", F, "madeByStage: $0.madeByStage) == .screen", "madeByStage: $0.madeByStage) != .stage"),
     ("a display the stage made that has gone covered", F, "madeByStage: $0.madeByStage) == .screen", "madeByStage: false) == .screen"),
     ("a zero-width display covered", F, "&& $0.width > 0 && $0.height > 0", "&& $0.height > 0"),
     # Rule 2: which sessions darken.
@@ -138,7 +138,7 @@ M = [
     ("the wait's end lifts without its line", F, "            if up, !shouldBeUp { out.append(.line(Words.lit)) }\n            return out + settle(at: now)",
      "            return out + settle(at: now)"),
     # Rule 7: someone at the Mac.
-    ("Sill's own key counts", F, "guard !tagged, !quitting, up, mac == .unlocked else { return [] }", "guard !quitting, up, mac == .unlocked else { return [] }"),
+    ("Ship's own key counts", F, "guard !tagged, !quitting, up, mac == .unlocked else { return [] }", "guard !quitting, up, mac == .unlocked else { return [] }"),
     ("a key at the locked Mac counts", F, "guard !tagged, !quitting, up, mac == .unlocked else { return [] }", "guard !tagged, !quitting, up else { return [] }"),
     ("a key with nothing dark counts", F, "guard !tagged, !quitting, up, mac == .unlocked else { return [] }", "guard !tagged, !quitting, mac == .unlocked else { return [] }"),
     ("the pointer locks", F, "if kind != .move, keysLock, !keysPass,", "if keysLock, !keysPass,"),
@@ -208,7 +208,7 @@ M = [
     ("a quit leaves the pointer hidden", F, "return follow() + [.lift, .line(Words.quitting)]", "return [.lift, .line(Words.quitting)]"),
     ("a quit shows the pointer after the lift", F, "return follow() + [.lift, .line(Words.quitting)]", "return [.lift] + follow() + [.line(Words.quitting)]"),
     ("a quit that goes on", F, "            quitting = true\n            waitingSince = nil\n", "            waitingSince = nil\n"),
-    # Rule 12: a hung Sill.
+    # Rule 12: a hung Ship.
     ("the watchdog while not dark", F, "dark && now - lastBeat >= hangLimit", "now - lastBeat >= hangLimit"),
     ("the watchdog late", F, "dark && now - lastBeat >= hangLimit", "dark && now - lastBeat > hangLimit"),
     ("never reopened at first", F, "guard let lastReopen else { return true }", "guard let lastReopen else { return false }"),
@@ -411,19 +411,19 @@ M = [
      "countRose && (sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)"),
     ("a hidden key without a rise", F, "secure && countRose && (sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)",
      "secure && (sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)"),
-    ("Sill's own key taken for a person's", F, "secure && countRose && (sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)", "secure && countRose"),
-    ("a key never a person's before Sill posted one", F, "(sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)", "(sinceOwnKey.map { $0 > ownKeyQuiet } ?? false)"),
-    ("Sill's quiet half a second", F, "package static let ownKeyQuiet: Double = 2", "package static let ownKeyQuiet: Double = 0.5"),
+    ("Ship's own key taken for a person's", F, "secure && countRose && (sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)", "secure && countRose"),
+    ("a key never a person's before Ship posted one", F, "(sinceOwnKey.map { $0 > ownKeyQuiet } ?? true)", "(sinceOwnKey.map { $0 > ownKeyQuiet } ?? false)"),
+    ("Ship's quiet half a second", F, "package static let ownKeyQuiet: Double = 2", "package static let ownKeyQuiet: Double = 0.5"),
     ("the look once a second", F, "package static let lookEvery: Double = 0.1", "package static let lookEvery: Double = 1"),
     ("the footnote never says a drop", F, "+ (drops && wait < DarkenPolicy.lockGrace ? ", "+ (false && wait < DarkenPolicy.lockGrace ? "),
     ("the start line never says a drop", F, "+ (drops && wait < dropWait ? ", "+ (false && wait < dropWait ? "),
     ("the start line never says VoiceOver", F, "+ (voiceOver ? (keysLock ? ", "+ (false ? (keysLock ? "),
     ("secure on read as off", F, 'case ("secure", "on"): return .secure(true)', 'case ("secure", "on"): return .secure(false)'),
-    ("a hidden key always Sill's", F, 'if parts == ["hidden", "key"] { return .hiddenKey(tagged: false) }', 'if parts == ["hidden", "key"] { return .hiddenKey(tagged: true) }'),
-    # Rule 6, the Virtual Desktop first (2026-11-29): at the wait's end the dark holds while Sill's own display goes, until
+    ("a hidden key always Ship's", F, 'if parts == ["hidden", "key"] { return .hiddenKey(tagged: false) }', 'if parts == ["hidden", "key"] { return .hiddenKey(tagged: true) }'),
+    # Rule 6, the Virtual Desktop first (2026-11-29): at the wait's end the dark holds while Ship's own display goes, until
     # the displays have been still, at most displaysHold; the lock's hold first; a key, a return, the scope and the Mac
     # taken back end it.
-    ("VD1 the wait's end never holds for Sill's display", F, "                } else if sillDisplayGoes {\n", "                } else if false {\n"),
+    ("VD1 the wait's end never holds for Ship's display", F, "                } else if sillDisplayGoes {\n", "                } else if false {\n"),
     ("VD2 the hold lasts its bound whatever goes", F,
      "if let since = displaysHoldSince, !(sillDisplayGoes || displaysSettling) || now - since >= DarkenPolicy.displaysHold {",
      "if let since = displaysHoldSince, now - since >= DarkenPolicy.displaysHold {"),

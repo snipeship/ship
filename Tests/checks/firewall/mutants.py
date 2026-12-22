@@ -77,7 +77,7 @@ MUTANTS = {
     # words
     "W1 no sudo": ('(["sudo", tool] + paths', '([tool] + paths'),
     "W2 the bundle's first": ("let paths = [executable, bundle].compactMap { $0 }", "let paths = [bundle, executable].compactMap { $0 }"),
-    "W3 the bundle called the executable": ("case (nil, .some(let name)): return name", "case (nil, .some): return \"Sill’s executable\""),
+    "W3 the bundle called the executable": ("case (nil, .some(let name)): return name", "case (nil, .some): return \"Ship’s executable\""),
     "W4 a path unquoted": ('paths.flatMap { ["--unblockapp", shellQuoted($0)] }', 'paths.flatMap { ["--unblockapp", $0] }'),
     "W5 block all without the way out": ('connect. \\(blockAllPlace)"', 'connect."'),
     "W6 a line for every check": ("            guard old != new else { return nil }\n", ""),

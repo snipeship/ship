@@ -345,9 +345,9 @@ final class PrivacyScreen {
                         self.run(self.state.called(call, at: self.now()))
                     }
                 }
-                SessionLock.shared.lookNow(cause: "Sill asked macOS to lock this Mac")
+                SessionLock.shared.lookNow(cause: "Ship asked macOS to lock this Mac")
             case .look:
-                SessionLock.shared.lookNow(cause: "Sill asked macOS to lock this Mac")
+                SessionLock.shared.lookNow(cause: "Ship asked macOS to lock this Mac")
             case .line(let line):
                 print(line)
             }
@@ -642,10 +642,10 @@ final class FileInput: LocalInput {
                     switch DarkenPolicy.testWord(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     case .input(let kind, let tagged):
                         Stats.shared.bump("priv.localDry")
-                        print("Test privacy: this Mac’s own \(kind)\(tagged ? " (tagged: Sill’s own)" : "") from \(path).")
+                        print("Test privacy: this Mac’s own \(kind)\(tagged ? " (tagged: Ship’s own)" : "") from \(path).")
                         handler(kind, tagged)
                     case .displays(let count):
-                        print("Test privacy: this Mac’s screens to cover are now \(count), from \(path) (a display change, as Sill.app hears one).")
+                        print("Test privacy: this Mac’s screens to cover are now \(count), from \(path) (a display change, as Ship.app hears one).")
                         self?.onWord?(.displays(count))
                     case .pointer(let showing):
                         print("Test privacy: this Mac’s pointer reads as \(showing ? "showing" : "hidden") from now on, from \(path).")
@@ -654,7 +654,7 @@ final class FileInput: LocalInput {
                         print("Test privacy: secure input is \(on ? "on" : "off") from now on (a password field \(on ? "has" : "lost") the keyboard), from \(path).")
                         self?.onWord?(.secure(on))
                     case .hiddenKey(let tagged):
-                        print("Test privacy: the count of keys pressed rose by one\(tagged ? " (a key Sill posted)" : " (a key no observer saw)"), from \(path).")
+                        print("Test privacy: the count of keys pressed rose by one\(tagged ? " (a key Ship posted)" : " (a key no observer saw)"), from \(path).")
                         self?.onWord?(.hiddenKey(tagged: tagged))
                     case .voiceOver(let on):
                         print("Test privacy: VoiceOver turned \(on ? "on" : "off"), from \(path).")

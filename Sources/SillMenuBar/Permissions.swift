@@ -28,7 +28,7 @@ final class PermissionsModel {
     /// the rest (MacClipboard.access), which never reads the clipboard itself; `.allowed` until then.
     private(set) var clipboardAccess = ClipboardPolicy.MacAccess.allowed
     /// System Audio Recording, for Silence this Mac's speakers too (DarkenPolicy.Speakers, run 9 of PR #400): its row in
-    /// Settings › Permissions on macOS 14.2 and later, read with the rest (AudioCaptureAccess, which never prompts).
+    /// Settings › Privacy on macOS 14.2 and later, read with the rest (AudioCaptureAccess, which never prompts).
     private(set) var systemAudio = AudioCaptureAccess.read()
 
     var allGranted: Bool { screenRecording && accessibility }

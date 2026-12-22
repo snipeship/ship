@@ -164,9 +164,9 @@ final class AudioPipeline: @unchecked Sendable {   // main-actor state, and stat
         retryTask = nil
         if !stopSaid, current != .none, phase == .starting || phase == .running {
             stopSaid = true
-            print("Audio stopped: Sill is quitting.")
+            print("Audio stopped: Ship is quitting.")
         }
-        requested = Request(key: .none, reason: "Sill is quitting", make: { _ in .failed("quitting") })
+        requested = Request(key: .none, reason: "Ship is quitting", make: { _ in .failed("quitting") })
         wanted = .none
         status = nil
         if worker == nil { worker = Task { @MainActor in await self.run() } }
@@ -389,7 +389,7 @@ final class AudioPipeline: @unchecked Sendable {   // main-actor state, and stat
         guard chunk.sampleRate == AudioEncoder.sampleRate, chunk.channels == AudioEncoder.channels else {
             if !formatRefused {
                 formatRefused = true
-                let why = "the capture delivered \(Int(chunk.sampleRate)) Hz with \(chunk.channels) channel\(chunk.channels == 1 ? "" : "s"), and Sill encodes 48 kHz stereo only"
+                let why = "the capture delivered \(Int(chunk.sampleRate)) Hz with \(chunk.channels) channel\(chunk.channels == 1 ? "" : "s"), and Ship encodes 48 kHz stereo only"
                 print("Audio: \(why).")
                 Task { @MainActor in self.formatProblem(why) }
             }

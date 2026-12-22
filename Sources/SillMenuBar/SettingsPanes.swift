@@ -1,5 +1,4 @@
 import AppKit
-import SystemConfiguration
 import Combine
 import SwiftUI
 import SillHostCore
@@ -10,35 +9,30 @@ import StreamProtocol
 struct SettingsPane: View {
     let tab: SettingsTab
     let model: AppModel
-    /// …and its clipboard section with macOS's answer as given, never read from this Mac.
+    /// The previews: the clipboard section with macOS's answer as given, never read from this Mac.
     var previewClipboardAccess: ClipboardPolicy.MacAccess?
-    /// …and what the macOS firewall does as given (FirewallRule), never asked.
-    var previewFirewall: FirewallRule.Verdict?
-    /// …and Virtual Display's with this host status (Sill's display for a Mac with no screen, the guard for #380).
+    /// …and Streaming with this host status.
     var previewStatus: HostStatusSnapshot?
 
     var body: some View {
         Group {
             switch tab {
-            case .general: GeneralPane(model: model, settings: model.settings,
-                                       previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)
+            case .general: GeneralPane(model: model, settings: model.settings, previewClipboardAccess: previewClipboardAccess)
             case .devices: LiveDevicesPane(model: model, settings: model.settings)
-            case .streaming: StreamingPane(model: model, settings: model.settings)
-            case .virtualDisplay: VirtualDisplayPane(model: model, settings: model.settings, previewStatus: previewStatus)
-            case .permissions: PermissionsPane(model: model)
-            case .remoteAccess: LiveRemoteAccessPane(model: model, settings: model.settings)
+            case .streaming: StreamingPane(model: model, settings: model.settings, previewStatus: previewStatus)
+            case .privacy: LivePrivacyPane(model: model, settings: model.settings)
             }
         }
         .formStyle(.grouped)
         .frame(width: 520)
         // Permissions and the login item change behind Sill's back, in System Settings. Re-read
-        // them once a second, only while this tab is on screen, and when Sill becomes active; an
-        // idle Sill with Settings closed wakes for nothing. The Devices and Remote Access panes
-        // follow the host's status, which is pushed, so they poll nothing.
+        // them once a second, only while a tab that shows them is on screen, and when Sill becomes active; an
+        // idle Sill with Settings closed wakes for nothing. Devices and Streaming follow the host's
+        // status, which is pushed, so they poll nothing.
         .task(id: model.visibleSettingsTab == tab) {
-            // General on screen: whether the macOS firewall blocks Sill, asked again (FirewallCheck).
-            if model.visibleSettingsTab == tab, tab == .general { model.coordinator?.checkFirewall() }
-            guard model.visibleSettingsTab == tab, tab != .streaming, tab != .devices, tab != .remoteAccess else { return }
+            // Devices on screen: whether the macOS firewall blocks Sill, asked again (FirewallCheck).
+            if model.visibleSettingsTab == tab, tab == .devices { model.coordinator?.checkFirewall() }
+            guard model.visibleSettingsTab == tab, tab == .general || tab == .privacy else { return }
             while !Task.isCancelled {
                 model.permissions.refresh()
                 model.loginItem.refresh()
@@ -48,33 +42,70 @@ struct SettingsPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.permissions.refresh()
             model.loginItem.refresh()
-            // Back from Terminal with the command run: General's firewall line follows.
-            if model.visibleSettingsTab == tab, tab == .general { model.coordinator?.checkFirewall() }
+            // Back from Terminal with the command run: the firewall's lines follow.
+            if model.visibleSettingsTab == tab, tab == .devices { model.coordinator?.checkFirewall() }
         }
     }
 }
 
-/// Footer text the way System Settings sets it: small, secondary, from the leading edge.
+/// Footer text the way System Settings sets it: small, secondary, from the leading edge. One sentence; what else there
+/// is to know (`more`) opens from Learn More, so a pane stays short and nothing is left unsaid.
 struct Footnote: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let more: [String]
+    init(_ text: String, more: String...) { self.text = text; self.more = more }
+    @State private var showsMore = false
+
     var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(text)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+            if !more.isEmpty {
+                Button("Learn More…") { showsMore = true }
+                    .buttonStyle(.link)
+                    .popover(isPresented: $showsMore, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(more, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        .font(.callout)
+                        .frame(width: 340, alignment: .leading)
+                        .padding(16)
+                    }
+            }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// An orange problem line with its sign.
+/// The one sign of how something stands: green and working, yellow and waiting for the person, grey and quiet. Its
+/// words are always beside it, so the colour never says anything alone.
+struct StateSymbol: View {
+    enum Kind { case good, needsYou, quiet }
+    let kind: Kind
+    init(_ kind: Kind) { self.kind = kind }
+
+    var body: some View {
+        switch kind {
+        case .good: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+        // The system's own yellow sign, its mark dark on it in light and dark.
+        case .needsYou: Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).accessibilityLabel("Needs attention")
+        case .quiet: Image(systemName: "circle.dashed").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+    }
+}
+
+/// A problem line with its sign.
 struct Warning: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            StateSymbol(.needsYou)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -89,60 +120,27 @@ private struct GeneralPane: View {
     let model: AppModel
     @Bindable var settings: HostSettings
     var previewClipboardAccess: ClipboardPolicy.MacAccess?
-    var previewFirewall: FirewallRule.Verdict?
 
-    private static let runsFromApplications = Bundle.main.bundlePath.hasPrefix("/Applications/")
+    /// Sill.app outside Applications: the login item and the permissions follow the copy that asked.
+    private static let misplaced = AppModel.bundled && !Bundle.main.bundlePath.hasPrefix("/Applications/")
 
     var body: some View {
         Form {
             Section {
-                Toggle("Launch at login", isOn: Binding(get: { model.loginItem.isOn }, set: { model.loginItem.set($0) }))
+                Toggle("Open at login", isOn: Binding(get: { model.loginItem.isOn }, set: { model.loginItem.set($0) }))
                     .disabled(!model.loginItem.available)
                 if !model.loginItem.available {
-                    Footnote("Available when Sill runs from its app bundle.")
+                    Text("Available when Ship runs from its app bundle.").foregroundStyle(.secondary)
                 } else if model.loginItem.needsApproval {
                     LabeledContent("Waiting for your approval") {
                         Button("Approve in System Settings…") { model.loginItem.openSystemSettings() }
                     }
                 }
-                if let error = model.loginItem.error {
-                    Text(error).font(.callout).foregroundStyle(.red)
+                if let error = model.loginItem.error { Warning(error) }
+                if Self.misplaced {
+                    Warning("Move Ship to Applications and keep one copy: its permissions and login item follow the copy you open.")
+                        .help(Bundle.main.bundlePath)
                 }
-            }
-            Section {
-                LabeledContent("Running from") {
-                    Text(Bundle.main.bundlePath)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-                if !Self.runsFromApplications {
-                    Label("The login item and the permissions follow this copy of Sill. Keep one copy, in Applications.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-            }
-            Section {
-                LabeledContent("Mac name") { Text(networkName) }
-            } footer: {
-                HStack(spacing: 4) {
-                    Text("This is the Mac’s name.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Button("Change It in Sharing Settings…") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.link)
-                    .font(.footnote)
-                    Spacer(minLength: 0)
-                }
-            }
-            // Beside the name devices see: the macOS firewall keeping them out (FirewallRule), only
-            // while it does.
-            if let firewall = previewFirewall ?? model.coordinator?.status.snapshot.firewall, firewall.blocksDevices {
-                FirewallSection(verdict: firewall)
             }
             // The clipboard both ways (HostClipboard): at once, no restart. Each device has its own
             // switch too. macOS's answer is read with the permissions (once a second while this pane
@@ -155,30 +153,33 @@ private struct GeneralPane: View {
             FilesSection(shareFiles: $settings.config.shareFiles, folderPath: $settings.config.filesFolder,
                          removableVolumes: model.permissions.removableVolumes)
             Section {
-                HStack {
-                    Button("Show Log…") { model.showLog?() }
-                    Button("Reveal Log File") {
-                        if let url = HostLog.shared.fileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                    }
-                    .disabled(HostLog.shared.fileURL == nil)
+                LabeledContent("Welcome window") {
+                    Button("Show") { model.showWelcome?() }
                 }
-            }
-            Section {
+                LabeledContent("Log") {
+                    HStack(spacing: 8) {
+                        Button("Show") { model.showLog?() }
+                        Button("Show in Finder") {
+                            if let url = HostLog.shared.fileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        }
+                        .disabled(HostLog.shared.fileURL == nil)
+                    }
+                }
                 // A way out when the status item is hidden (a crowded menu bar, the notch).
-                Button("Quit Sill") { NSApp.terminate(nil) }
+                LabeledContent("Ship \(AppModel.version) (\(AppModel.build))") {
+                    Button("Quit Ship") { NSApp.terminate(nil) }
+                }
             } footer: {
-                Footnote("Sill \(AppModel.version) (\(AppModel.build)). Free and open source.")
+                Footnote("Free and open source.")
             }
         }
     }
-
-    private var networkName: String { SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac" }
 }
 
 // MARK: Firewall
 
-/// The macOS firewall keeps devices out (FirewallRule; a user's report of 2026-10-29), in the
-/// Permissions pane's style: what it blocks and why that matters, then the Terminal command that
+/// The macOS firewall keeps devices out (FirewallRule; a user's report of 2026-10-29), in Settings › Devices and in a
+/// permission row's style: what it blocks and why that matters, then the Terminal command that
 /// unblocks Sill, the running executable's path in it, with Copy; or, for Block all incoming
 /// connections, where to turn it off. Nothing while the firewall lets devices in. Sill never runs the
 /// command itself (it needs an administrator). Drawn alone in the previews in each verdict.
@@ -192,8 +193,7 @@ struct FirewallSection: View {
             Section {
                 LabeledContent {
                     HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                        StateSymbol(.needsYou)
                         if let command {
                             Button(copied ? "Copied" : "Copy") { copy(command) }
                                 .help("Copies the command, to paste into Terminal")
@@ -264,7 +264,7 @@ struct ClipboardSection: View {
                 }
             }
         } footer: {
-            Footnote(ClipboardPolicy.Copy.macFootnote)
+            Footnote("Copy on one, paste on the other.", more: ClipboardPolicy.Copy.macFootnote)
         }
     }
 }
@@ -289,28 +289,26 @@ struct FilesSection: View {
     var body: some View {
         Section {
             Toggle("Share files with devices", isOn: $shareFiles)
-            LabeledContent("Save files from devices in") {
-                Text(folderPath == nil ? FilesCopy.defaultPlace : folder.lastPathComponent)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            HStack(spacing: 8) {
-                Button("Show in Finder") {
-                    try? FileStore(destination: folder).prepare()
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+            LabeledContent("Save them in") {
+                Menu(folderPath == nil ? FilesCopy.defaultPlace : folder.lastPathComponent) {
+                    Button("Show in Finder") {
+                        try? FileStore(destination: folder).prepare()
+                        NSWorkspace.shared.activateFileViewerSelecting([folder])
+                    }
+                    Button("Other Folder…") { chooseFolder() }
+                    if folderPath != nil {
+                        Button("Use \(FilesCopy.defaultPlace)") { folderPath = nil; refusal = nil }
+                    }
                 }
-                Button("Other Folder…") { chooseFolder() }
-                if folderPath != nil {
-                    Button("Use \(FilesCopy.defaultPlace)") { folderPath = nil; refusal = nil }
-                }
+                .fixedSize()
             }
             if let refusal { Warning(refusal) }
             if let refused = RemovableVolumesPermission.filesWarning(folderPath: folderPath, access: removableVolumes) {
                 Warning(refused)
             }
         } footer: {
-            Footnote("A paired iPhone or iPad can send files to this Mac. Files from devices are marked as downloaded, so macOS checks them before they open. Never while this Mac is locked.")
+            Footnote("Send files from your iPhone or iPad to this Mac.",
+                     more: "Files from devices are marked as downloaded, so macOS checks them before they open.", "None arrive while this Mac is locked.")
         }
     }
 
@@ -323,7 +321,7 @@ struct FilesSection: View {
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
         panel.prompt = "Choose"
-        panel.message = "Choose where Sill saves files from your iPhone and iPad."
+        panel.message = "Choose where Ship saves files from your iPhone and iPad."
         panel.directoryURL = folder.deletingLastPathComponent()
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
@@ -336,82 +334,9 @@ struct FilesSection: View {
 
 // MARK: Streaming
 
+/// The picture (one Quality and one Resolution, for every connection), the sound, and the display a device's window or
+/// desktop is on.
 private struct StreamingPane: View {
-    let model: AppModel
-    @Bindable var settings: HostSettings
-
-    var body: some View {
-        Form {
-            Section {
-                Picker("Frame rate limit", selection: $settings.config.maxFPS) {
-                    Text("60 fps").tag(60)
-                    Text("120 fps").tag(120)
-                }
-                .pickerStyle(.segmented)
-                Picker("Quality", selection: $settings.config.bitrate) {
-                    ForEach(QualityPreset.allCases) { Text($0.title).tag($0.rawValue) }
-                    if QualityPreset(rawValue: settings.config.bitrate) == nil {
-                        Text(QualityPreset.title(forBitrate: settings.config.bitrate)).tag(settings.config.bitrate)
-                    }
-                }
-                Picker("Resolution", selection: $settings.config.captureScale) {
-                    Text("Retina").tag(CGFloat(2))
-                    Text("Standard").tag(CGFloat(1))
-                }
-            } footer: {
-                Footnote("Each device asks for its own screen’s rate, up to this limit. Quality is per 60 fps; a 120 fps stream gets twice as much. \(QualityPreset.fastLinkNote) Changes apply at once: the current stream restarts for a moment.")
-            }
-            // Away from home (docs/remote-bundle-plan.md §5): its own quality, which a device away
-            // sets too; the menu's Quality and Resolution stay the home ones.
-            Section {
-                Picker("Quality", selection: $settings.config.awayBitrate) {
-                    ForEach(QualityPreset.allCases) { Text($0.title).tag($0.rawValue) }
-                    if QualityPreset(rawValue: settings.config.awayBitrate) == nil {
-                        Text(QualityPreset.title(forBitrate: settings.config.awayBitrate)).tag(settings.config.awayBitrate)
-                    }
-                }
-                Picker("Resolution", selection: $settings.config.awayCaptureScale) {
-                    Text("Retina").tag(CGFloat(2))
-                    Text("Standard").tag(CGFloat(1))
-                }
-            } header: {
-                Text("Away from home")
-            } footer: {
-                Footnote("Sill streams at these while every connected device is away from home, through a VPN or over the internet, so a slow connection never starts at your home quality. A device away from home changes these, and never your Quality and Resolution above."
-                         + (model.coordinator?.status.snapshot.away == true ? " Streaming at these now." : ""))
-            }
-            Section {
-                Toggle("Prioritize encoding speed", isOn: $settings.config.prioritizeSpeed)
-            } footer: {
-                Footnote("Lower latency when the Mac is busy, at a softer picture.")
-            }
-            // The Mac's sound (docs/audio-plan.md §6), a beta: its switch and its footnote say so. A device's
-            // Settings panel turns it on and off too, for every device, and mutes it for that device alone
-            // (Q8 as Noah revised it on 2026-10-27).
-            Section {
-                Toggle("Send audio (beta)", isOn: $settings.config.sendAudio)
-                if settings.config.sendAudio, let problem = model.coordinator?.status.snapshot.audio?.problem {
-                    Warning("Sill \(problem). The picture is unaffected.")
-                }
-            } footer: {
-                Footnote("Beta. Devices play the sound of what you stream: all of the streamed window’s app, or every app for the Desktop. The Mac keeps playing it too. A connected iPhone or iPad can also turn this on or off from Sill’s settings there, and mute it for itself alone. Nothing is recorded.")
-            }
-            if let snapshot = model.coordinator?.status.snapshot, snapshot.softwareEncoder {
-                Section {
-                    Label(snapshot.hardwareEncoderStuck
-                          ? "The hardware encoder is stuck, so streams use the software encoder: up to 60 fps at Standard resolution. Restarting the Mac fixes this."
-                          : "The hardware encoder is busy or not answering, so streams use the software encoder: up to 60 fps at Standard resolution. Sill switches back by itself once it keeps up again.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-            }
-        }
-    }
-}
-
-// MARK: Virtual Display
-
-private struct VirtualDisplayPane: View {
     let model: AppModel
     @Bindable var settings: HostSettings
     /// The previews' status in place of the host's (DebugHooks).
@@ -422,39 +347,76 @@ private struct VirtualDisplayPane: View {
         let snapshot = previewStatus ?? model.coordinator?.status.snapshot ?? HostStatusSnapshot()
         Form {
             Section {
-                Toggle("Stream from a virtual display", isOn: $settings.config.virtualDisplay)
+                Picker("Quality", selection: $settings.config.quality) {
+                    ForEach(QualityPreset.allCases) { Text($0.title).tag($0.rawValue) }
+                    if QualityPreset(rawValue: settings.config.quality) == nil {
+                        Text(QualityPreset.title(forBitrate: settings.config.quality)).tag(settings.config.quality)
+                    }
+                }
+                Picker("Resolution", selection: $settings.config.resolution) {
+                    Text("Retina").tag(CGFloat(2))
+                    Text("Standard").tag(CGFloat(1))
+                }
+                Picker("Frame rate", selection: $settings.config.maxFPS) {
+                    Text("Up to 60 fps").tag(60)
+                    Text("Up to 120 fps").tag(120)
+                }
+                Toggle("Prioritize speed over sharpness", isOn: $settings.config.prioritizeSpeed)
+                if let link = snapshot.devices.compactMap(\.link).first { Warning(StatusText.linkLine(link)) }
+                if snapshot.softwareEncoder {
+                    Warning(snapshot.hardwareEncoderStuck
+                            ? "The hardware encoder is stuck, so streams use the software encoder: up to 60 fps at Standard resolution. Restarting the Mac fixes this."
+                            : "The hardware encoder is busy or not answering, so streams use the software encoder: up to 60 fps at Standard resolution. Ship switches back by itself once it keeps up again.")
+                }
             } footer: {
-                Footnote("Sill moves the window you pick onto an invisible display made for your device, so it keeps updating when other windows cover it and text is drawn at your device’s scale. The window leaves this screen while it streams and comes back when you stop streaming or quit Sill.")
+                Footnote("Your devices always stream at these, wherever they are.",
+                         more: "Ship doesn’t lower them for a slow connection. When one can’t keep up, the Mac and the device say so, and you choose. A device can change them too.",
+                         "Each device asks for its own screen’s rate, up to the limit here. Quality is per 60 fps; a 120 fps stream gets twice as much. \(QualityPreset.fastLinkNote)",
+                         "Prioritizing speed lowers latency when the Mac is busy, at a softer picture. A change restarts the stream for a moment.")
+            }
+            // The Mac's sound (docs/audio-plan.md §6), a beta: its switch and its footnote say so. A device's
+            // Settings panel turns it on and off too, for every device, and mutes it for that device alone
+            // (Q8 as Noah revised it on 2026-10-27).
+            Section {
+                Toggle("Send audio (beta)", isOn: $settings.config.sendAudio)
+                if settings.config.sendAudio, let problem = snapshot.audio?.problem {
+                    Warning("Ship \(problem). The picture is unaffected.")
+                }
+            } footer: {
+                Footnote("Your devices play the sound of what you stream, and so does this Mac.",
+                         more: "You hear all of the streamed window’s app, or every app for the Desktop. Nothing is recorded.",
+                         "Your iPhone or iPad can turn this on or off from Ship’s settings there, and mute it for itself alone.")
             }
             Section {
-                LabeledContent("Status") {
-                    HStack(spacing: 8) {
-                        Text(statusText(snapshot))
-                            .multilineTextAlignment(.trailing)
+                Toggle("Stream from a virtual display", isOn: $settings.config.virtualDisplay)
+                if let trouble = displayTrouble(snapshot) {
+                    LabeledContent {
                         if canRetry(snapshot) {
-                            Button("Try Again") {
-                                retrying = true
-                                Task { @MainActor in
-                                    // The guard for #380 first: it holds every display Sill makes.
-                                    if snapshot.displayMakeHeld {
-                                        model.coordinator?.tryDisplaysAgain()
-                                    } else {
-                                        await model.coordinator?.retryVirtualDisplay()
-                                    }
-                                    retrying = false
-                                }
-                            }
-                            .disabled(retrying || model.coordinator == nil)
+                            Button("Try Again") { retry(guardHeld: snapshot.displayMakeHeld) }
+                                .disabled(retrying || model.coordinator == nil)
                         }
+                    } label: {
+                        Warning(trouble)
                     }
                 }
                 if settings.config.virtualDisplay, let failure = snapshot.lastStageFailure {
-                    LabeledContent("Last window") {
-                        Text("Streamed where it is: \(failure)").multilineTextAlignment(.trailing)
+                    Text("The last window streamed where it was: \(failure).").foregroundStyle(.secondary)
+                }
+                // A Mac with no working screen (PR #200, #61, #298): Sill's own display, on by default (Noah on #61), with a
+                // switch of its own (Noah, 2026-11-18), apart from the one above, which is the windows'. A row while the
+                // display exists.
+                Toggle("Make a display when this Mac has no screen", isOn: $settings.config.headlessDisplay)
+                if let line = StatusText.sillDisplayLine(snapshot.sillDisplay, showing: snapshot.stream?.onSillDisplay == true) {
+                    LabeledContent("Ship’s display") {
+                        Text(line).multilineTextAlignment(.trailing)
                     }
                 }
+            } header: {
+                Text("Displays")
             } footer: {
-                Footnote("Uses a private macOS interface (CGVirtualDisplay). If a macOS update breaks it, Sill streams the window where it is.")
+                Footnote("The window you pick moves to a display made for your device, and comes back when you stop.",
+                         more: "On a display of its own the window keeps updating when others cover it, and its text is drawn at your device’s scale. It uses a private macOS interface (CGVirtualDisplay): if a macOS update breaks it, Ship streams the window where it is.",
+                         StatusText.noScreenFootnote)
             }
             // The Virtual Desktop (phase 2b of docs/virtual-desktop-plan.md as revised 2026-11-18; HostConfig.virtualDesktop, off
             // by default): a desktop of Sill's own after this Mac's screens, its size and rate by default the device's (Noah,
@@ -465,56 +427,49 @@ private struct VirtualDisplayPane: View {
                                   accessibility: model.permissions.accessibility,
                                   tryAgain: model.coordinator.map { c in { c.tryDisplaysAgain() } },
                                   known: settings.knownDevices)
-            // A Mac with no working screen (PR #200, #61, #298): Sill's own display, on by default (Noah on #61), with a
-            // switch of its own (Noah, 2026-11-18: "Anything that it would make sense to add a toggle to you should add a
-            // toggle"), apart from "Stream from a virtual display", which is the windows'. A row while the display exists.
-            Section {
-                Toggle("Make a display when this Mac has no screen", isOn: $settings.config.headlessDisplay)
-                if let line = StatusText.sillDisplayLine(snapshot.sillDisplay, showing: snapshot.stream?.onSillDisplay == true) {
-                    LabeledContent("Sill’s display") {
-                        Text(line).multilineTextAlignment(.trailing)
-                    }
-                }
-            } header: {
-                Text("A Mac with no screen")
-            } footer: {
-                Footnote(StatusText.noScreenFootnote)
-            }
         }
     }
 
-    private func statusText(_ s: HostStatusSnapshot) -> String {
-        let sr = model.permissions.screenRecording, ax = model.permissions.accessibility
-        if s.virtualDisplayAPIMissing, let problem = s.virtualDisplayProblem {
-            return "Not available on this version of macOS: \(problem)"
+    private func retry(guardHeld: Bool) {
+        retrying = true
+        Task { @MainActor in
+            // The guard for #380 first: it holds every display Sill makes.
+            if guardHeld { model.coordinator?.tryDisplaysAgain() } else { await model.coordinator?.retryVirtualDisplay() }
+            retrying = false
         }
+    }
+
+    /// Why no virtual display can be made, while the switch for one is on; nil while one can.
+    private func displayTrouble(_ s: HostStatusSnapshot) -> String? {
         if s.displayMakeHeld { return StatusText.displayGuardHeld }
-        if !sr && !ax { return "Needs Screen Recording and Accessibility" }
-        if !ax { return "Needs Accessibility" }
-        if !sr { return "Needs Screen Recording" }
-        if let problem = s.virtualDisplayProblem { return "Off for this session: \(problem)" }
-        return "Available"
+        guard settings.config.virtualDisplay else { return nil }
+        if s.virtualDisplayAPIMissing, let problem = s.virtualDisplayProblem {
+            return "Virtual displays aren’t available on this version of macOS: \(problem)"
+        }
+        // The two permissions have a line of their own in the menu and in Privacy.
+        guard model.permissions.allGranted, let problem = s.virtualDisplayProblem else { return nil }
+        return "Off until you try again: \(problem)"
     }
 
     /// A run-level disable (the system removed the display too often) can be retried; a missing
     /// API or permission cannot. The guard for #380 (DisplayMakeGuard) is lifted by Try Again alone.
     private func canRetry(_ s: HostStatusSnapshot) -> Bool {
-        if s.virtualDisplayAPIMissing { return false }
         if s.displayMakeHeld { return true }
+        if s.virtualDisplayAPIMissing { return false }
         return s.virtualDisplayProblem != nil && model.permissions.allGranted
     }
 }
 
-/// Settings › Displays' Virtual Desktop section: the switch, the size and rate the person may choose (This device by
+/// Settings › Streaming's Virtual Desktop section: the switch, and while it is on the size and rate the person may choose (This device by
 /// default), and what it is doing now (VirtualDesktopWords: every sentence that names it). Resolution's Custom… (part B of
 /// 2026-11-25; Noah, 2026-11-24: custom sizes and rates "up to 2x native resolution of device panel and 120Hz"): a width
 /// and a height in pixels, Retina or not, a rate of 24 to 120 Hz (none: the device's), refused with one sentence over the
 /// largest budget among the devices this Mac knows (VirtualDesktopBudget), each known device's line beside it (as it is,
 /// or scaled for it), and what this Mac's encoder carries of the size in use (`encoderNote`). Under the switch, Open apps on
-/// the Virtual Desktop (HostConfig.virtualDesktopApps, on by default; Noah, 2026-11-29): disabled while the Virtual Desktop is
-/// off, which it needs, its footnote after the section's own. Under it, Keep it after no device shows it (HostConfig
-/// .virtualDesktopWait: 5 seconds by default, or 30; Noah, 2026-11-29), in the form of Settings › Devices' Stay dark after
-/// the last device leaves, disabled while the Virtual Desktop is off; the footnote and the status say the wait chosen.
+/// the Virtual Desktop (HostConfig.virtualDesktopApps, on by default; Noah, 2026-11-29): only while the Virtual Desktop is
+/// on, which it needs, as every row here. Under it, Keep it after no device shows it (HostConfig
+/// .virtualDesktopWait: 5 seconds by default, or 30; Noah, 2026-11-29), in the form of Settings › Privacy's Stay dark after
+/// the last device leaves; the footnote and the status say the wait chosen.
 struct VirtualDesktopSection: View {
     @Binding var on: Bool
     @Binding var apps: Bool
@@ -556,36 +511,36 @@ struct VirtualDesktopSection: View {
     var body: some View {
         Section {
             Toggle(VirtualDesktopWords.macSwitch, isOn: $on)
-            Toggle(VirtualDesktopWords.appsMacSwitch, isOn: $apps)
-                .disabled(!on)
-            Picker(VirtualDesktopWords.waitMacPicker, selection: $wait) {
-                ForEach(HostConfig.VirtualDesktopWait.allCases, id: \.self) { choice in
-                    Text(VirtualDesktopWords.waitChoice(seconds: choice.rawValue)).tag(choice)
-                }
-            }
-            .disabled(!on)
-            Picker("Resolution", selection: resolution) {
-                ForEach(VirtualDesktopSize.choiceIDs, id: \.self) { id in
-                    Text(Self.sizeTitle(id)).tag(id)
-                }
-                Text("Custom…").tag(Self.customTag)
-            }
-            if customOpen {
-                customEntry
-            } else {
-                Picker("Refresh Rate", selection: $hz) {
-                    ForEach(Self.rates(including: hz), id: \.self) { hz in
-                        Text(VirtualDesktopSize.rateWords(hz)).tag(hz)
+            if on {
+                Toggle(VirtualDesktopWords.appsMacSwitch, isOn: $apps)
+                Picker(VirtualDesktopWords.waitMacPicker, selection: $wait) {
+                    ForEach(HostConfig.VirtualDesktopWait.allCases, id: \.self) { choice in
+                        Text(VirtualDesktopWords.waitChoice(seconds: choice.rawValue)).tag(choice)
                     }
                 }
-            }
-            LabeledContent("Status") {
-                HStack(spacing: 8) {
-                    Text(statusText).multilineTextAlignment(.trailing)
-                    // The guard for #380 holds every display Sill makes: Try Again lifts it.
-                    if snapshot.displayMakeHeld {
-                        Button("Try Again") { tryAgain?() }
-                            .disabled(tryAgain == nil)
+                Picker("Resolution", selection: resolution) {
+                    ForEach(VirtualDesktopSize.choiceIDs, id: \.self) { id in
+                        Text(Self.sizeTitle(id)).tag(id)
+                    }
+                    Text("Custom…").tag(Self.customTag)
+                }
+                if customOpen {
+                    customEntry
+                } else {
+                    Picker("Refresh Rate", selection: $hz) {
+                        ForEach(Self.rates(including: hz), id: \.self) { hz in
+                            Text(VirtualDesktopSize.rateWords(hz)).tag(hz)
+                        }
+                    }
+                }
+                LabeledContent("Status") {
+                    HStack(spacing: 8) {
+                        Text(statusText).multilineTextAlignment(.trailing)
+                        // The guard for #380 holds every display Sill makes: Try Again lifts it.
+                        if snapshot.displayMakeHeld {
+                            Button("Try Again") { tryAgain?() }
+                                .disabled(tryAgain == nil)
+                        }
                     }
                 }
             }
@@ -593,10 +548,10 @@ struct VirtualDesktopSection: View {
             Text(VirtualDesktopWords.name)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Footnote(VirtualDesktopWords.macFootnote(seconds: wait.rawValue))
-                Footnote(VirtualDesktopWords.appsMacFootnote)
-                Footnote(VirtualDesktopWords.pickersFootnote)
-                if !customOpen, Self.wide(size) { Footnote(VirtualDesktopWords.wideFootnote) }
+                if on, !customOpen, Self.wide(size) { Footnote(VirtualDesktopWords.wideFootnote) }
+                Footnote("A desktop of your device’s own size, after this Mac’s screens.",
+                         more: VirtualDesktopWords.macFootnote(seconds: wait.rawValue), VirtualDesktopWords.appsMacFootnote,
+                         VirtualDesktopWords.pickersFootnote)
             }
         }
     }
@@ -734,132 +689,4 @@ struct VirtualDesktopSection: View {
 
 private extension Result {
     var ok: Bool { if case .success = self { return true } else { return false } }
-}
-
-// MARK: Permissions
-
-private struct PermissionsPane: View {
-    let model: AppModel
-
-    var body: some View {
-        let permissions = model.permissions
-        let network = model.coordinator?.status.snapshot.network
-        Form {
-            Section {
-                PermissionRow(title: "Screen Recording", allowed: permissions.screenRecording,
-                              // Not "on this network": a device connected over Direct Wireless shares none.
-                              explanation: "Lets Sill capture the windows you pick on your iPhone or iPad, and their sound when Send Audio is on. Nothing is recorded or saved; frames and sound go straight to your devices.",
-                              button: model.settings.askedScreenRecording ? "Open System Settings…" : "Allow…") {
-                    permissions.requestScreenRecording()
-                }
-                PermissionRow(title: "Accessibility", allowed: permissions.accessibility,
-                              explanation: "Lets your iPhone or iPad click, scroll and type on this Mac, and lets Sill move and size the window it streams, and move windows off the Virtual Desktop and back.",
-                              button: model.settings.askedAccessibility ? "Open System Settings…" : "Allow…") {
-                    permissions.requestAccessibility()
-                }
-                // Run 9 of PR #400 (AGENT-RULES rule 16): Silence this Mac's speakers too's, where it is offered (14.2 on).
-                if DarkenPolicy.Speakers.offered(permissions.systemAudio) {
-                    PermissionRow(title: DarkenPolicy.Speakers.rowTitle, allowed: DarkenPolicy.Speakers.rowAllowed(permissions.systemAudio),
-                                  explanation: DarkenPolicy.Speakers.rowExplanation,
-                                  button: DarkenPolicy.Speakers.rowButton(permissions.systemAudio)) {
-                        permissions.requestSystemAudio()
-                    }
-                }
-                // AGENT-RULES rule 16: Removable Volumes, for the Apps list's external drives (#370) and a files folder on one (#391).
-                RemovableVolumesRow(access: permissions.removableVolumes) {
-                    permissions.openPrivacyPane(RemovableVolumesPermission.anchor)
-                }
-            } footer: {
-                Footnote("Access belongs to Sill itself. Access you gave Terminal for the SillHost command-line tool doesn’t carry over.")
-            }
-            if permissions.relaunchSuggested, !permissions.screenRecording {
-                Section {
-                    LabeledContent("Screen Recording starts working once Sill opens again.") {
-                        Button(permissions.canRelaunch ? "Relaunch Sill" : "Quit Sill") { permissions.relaunch() }
-                    }
-                }
-            }
-            if Self.networkNeedsHelp(network) {
-                Section {
-                    LabeledContent {
-                        Button("Open Local Network…") { permissions.openPrivacyPane("Privacy_LocalNetwork") }
-                    } label: {
-                        Text("Local Network")
-                        Text("If your iPhone or iPad can’t find this Mac, allow Sill in Privacy & Security › Local Network.")
-                    }
-                }
-            }
-            if permissions.allGranted {
-                Section {
-                    Label("You’re all set. Open Sill on your iPhone or iPad.", systemImage: "checkmark.seal.fill")
-                }
-            }
-        }
-    }
-
-    private static func networkNeedsHelp(_ network: HostStatusSnapshot.Network?) -> Bool {
-        switch network {
-        case .waiting, .failed: return true
-        default: return false
-        }
-    }
-}
-
-/// One permission's row (Settings › Permissions; DebugHooks draws System Audio Recording's in each state).
-struct PermissionRow: View {
-    let title: String
-    let allowed: Bool
-    let explanation: String
-    let button: String
-    let action: () -> Void
-
-    var body: some View {
-        LabeledContent {
-            if allowed {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Button(button, action: action)
-                }
-            }
-        } label: {
-            Text(title)
-            Text(explanation)
-        }
-    }
-}
-
-/// Removable Volumes' row (Settings › Permissions; AGENT-RULES rule 16) in the form of PermissionRow, with a third
-/// state: plain words while macOS has not asked, when Sill is not yet listed in Files & Folders
-/// (RemovableVolumesPermission.status). DebugHooks draws it in each state.
-struct RemovableVolumesRow: View {
-    let access: RemovableVolumesPermission.Access
-    let open: () -> Void
-
-    var body: some View {
-        LabeledContent {
-            switch RemovableVolumesPermission.status(access) {
-            case .allowed:
-                Label(RemovableVolumesPermission.allowed, systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            case .button(let title, let warning):
-                HStack(spacing: 6) {
-                    if warning {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    Button(title, action: open)
-                }
-            case .words(let words):
-                Text(words)
-                    .foregroundStyle(.secondary)
-            }
-        } label: {
-            Text(RemovableVolumesPermission.title)
-            Text(RemovableVolumesPermission.explanation)
-        }
-    }
 }

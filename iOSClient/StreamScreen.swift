@@ -2,34 +2,6 @@ import SwiftUI
 import Combine
 import StreamProtocol
 
-// MARK: - Palette
-
-extension Color {
-    /// 0xRRGGBB, the way the design boards write colours.
-    init(hex: UInt32, opacity: Double = 1) {
-        self.init(.sRGB,
-                  red: Double((hex >> 16) & 0xFF) / 255,
-                  green: Double((hex >> 8) & 0xFF) / 255,
-                  blue: Double(hex & 0xFF) / 255,
-                  opacity: opacity)
-    }
-}
-
-enum Palette {
-    static let bar = Color(hex: 0x16181C)          // top bar and drawer background
-    static let control = Color(hex: 0x23262C)      // bar buttons, search field, selected row
-    static let controlOpen = Color(hex: 0x2C3550)  // a bar button whose thing is showing
-    static let accent = Color(hex: 0x9BB7FF)
-    static let text = Color(hex: 0xEEF0F3)
-    static let barLabel = Color(hex: 0xC4C9D1)     // the 11pt labels under the bar icons
-    static let muted = Color(hex: 0xA4ABB5)        // section headers, window counts, placeholder
-    static let panel = Color(hex: 0x1F2126)        // the stream panel behind the video
-    static let trackpad = Color(hex: 0x101215)     // the portrait trackpad's well
-    static let thumbBody = Color(hex: 0x26282D)    // thumbnail placeholder
-    static let thumbTitleBar = Color(hex: 0x34373D)
-    static let iconFallback = Color(hex: 0x3A3D44) // two-letter app badge
-}
-
 // MARK: - Layout selection
 
 /// Which layout a screen gets, decided from its size in points alone: no device check, no idiom,
@@ -470,7 +442,7 @@ struct StreamScreen: View {
                 }
                 // Files and photos (FileChip, docs/files-plan.md §10): the clipboard chip's place and rules,
                 // and while it shows the clipboard's chip waits (files first: the overview's §2.3).
-                if fileChipAllowed, FileChip.shows(client), let panel = tourTargets[.stream] {
+                if fileChipAllowed, FileChip.shows(client), let panel = chipPanel {
                     let corner = ClipboardPolicy.chipCorner(landscape: layout == .landscape, linkLineShown: streamLine != nil)
                     let widest = corner == .bottomTrailing ? DuoPosture.clipboardChipMaxWidth(panel: panel, toggle: keyboardToggleFrame)
                                                            : max(0, panel.width - 16)
@@ -487,7 +459,7 @@ struct StreamScreen: View {
                 // nothing else does (the frame around it is empty). Near the bar, off the link's line,
                 // inside the stream panel's corner; never while something is open over the stream.
                 // A recording's note (#284) in the chip's corner; the chip waits while it shows.
-                if clipboardChipAllowed, let note = client.recordingNote, let panel = tourTargets[.stream] {
+                if clipboardChipAllowed, let note = client.recordingNote, let panel = chipPanel {
                     let corner = ClipboardPolicy.chipCorner(landscape: layout == .landscape, linkLineShown: streamLine != nil)
                     let widest = corner == .bottomTrailing ? DuoPosture.clipboardChipMaxWidth(panel: panel, toggle: keyboardToggleFrame)
                                                            : max(0, panel.width - 16)
@@ -498,7 +470,7 @@ struct StreamScreen: View {
                                alignment: corner == .topTrailing ? .topTrailing : .bottomTrailing)
                         .position(x: panel.midX, y: panel.midY)
                         .transition(.opacity)
-                } else if clipboardChipAllowed, client.clipboardChip || client.clipboardNote != nil, let panel = tourTargets[.stream] {
+                } else if clipboardChipAllowed, client.clipboardChip || client.clipboardNote != nil, let panel = chipPanel {
                     let corner = ClipboardPolicy.chipCorner(landscape: layout == .landscape, linkLineShown: streamLine != nil)
                     // Never over the Keyboard toggle in the pane's other bottom corner (#215).
                     let widest = corner == .bottomTrailing ? DuoPosture.clipboardChipMaxWidth(panel: panel, toggle: keyboardToggleFrame)
@@ -530,7 +502,7 @@ struct StreamScreen: View {
                     // With Larger Picture no thumbnails: the bar card is about Apps, and the cards
                     // upright stand in the picture's whole room, the black under a short picture. The
                     // words follow what this Mac and this device have now (TourFeatures).
-                    let features = withPinch(tourFeatures)
+                    let features = withPinch(tourFeatures(laptop: layout == .portrait && posture.info(in: geo.size).horizontalBand != nil))
                     let copy = tourCopy(run, layout, keysOnItsSide: posture.onInnerDisplay,
                                         thumbnails: largerKeyboard == nil, features: features)
                     TourOverlay(run: run, copy: copy,
@@ -592,7 +564,13 @@ struct StreamScreen: View {
 
     private var interactiveLayout: some View {
         streamLayout
-        .background(Color.black)
+        // What every control sits on, and the room round the picture: a still, soft blur of the streamed window.
+        // Full screen's letterbox is black, as a film's.
+        .background {
+            StreamBackdrop(client: client)
+                .overlay { Color.black.opacity(chromeHidden ? 1 : 0) }
+                .ignoresSafeArea()
+        }
         .overlayPreferenceValue(WindowMenuAnchorKey.self) { anchor in
             if let anchor, let id = windowMenu, let window = client.windows.first(where: { $0.id == id }) {
                 WindowLightsMenu(anchor: anchor, window: window,
@@ -601,7 +579,7 @@ struct StreamScreen: View {
                                  alwaysBelow: DuoLayout.drawsPhone)
             }
         }
-        .animation(.spring(duration: 0.25, bounce: 0.2), value: windowMenu)
+        .animation(.snappy(duration: 0.25), value: windowMenu)
         .onChange(of: client.pendingLink) { _, link in
             // An outside link while streaming: the panel and the keyboard go first, as for Pair This iPad….
             if link != nil { openLinkOverlay() }
@@ -639,7 +617,7 @@ struct StreamScreen: View {
             // Another source, whoever picked it: the whole picture again (a new frame size of the same
             // source keeps the zoom where it is on the pane).
             zoom.reset()
-            if source != .none { withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false } }
+            if source != .none { withAnimation(AppDrawer.motion) { drawerOpen = false } }
             // Another source, whoever picked it: the Mac's caret is in another window (#138). A pick or a
             // launch from this device has let go of what was typed already, before it went out.
             overlay.caretMayHaveMoved()
@@ -740,6 +718,14 @@ struct StreamScreen: View {
     /// The files' chip (FileChip): where the clipboard's may show (the Settings panel has the Files rows and
     /// their line).
     private var fileChipAllowed: Bool { linkLineAllowed && windowMenu == nil && !scaleOpen }
+
+    /// Where the chips stand: on the picture itself, inside its corner, rather than half on the backdrop round it; in the
+    /// whole panel where the picture is too narrow for a chip.
+    private var chipPanel: CGRect? {
+        guard let panel = tourTargets[.stream] else { return nil }
+        let picture = PictureFit.rect(in: panel, videoSize: client.videoSize, screenScale: nil)
+        return picture.width >= min(panel.width, 480) ? picture : panel
+    }
 
     /// The chip itself on screen, not its note in its place: its time runs only then.
     private var clipboardChipOnScreen: Bool {
@@ -996,7 +982,7 @@ struct StreamScreen: View {
             }
         }
         if defaults.bool(forKey: "SillDrawer") {
-            after(1.5) { print("harness: the drawer opened"); withAnimation(.easeOut(duration: 0.18)) { drawerOpen = true } }
+            after(1.5) { print("harness: the drawer opened"); withAnimation(AppDrawer.motion) { drawerOpen = true } }
         }
         if defaults.bool(forKey: "SillSettings") {
             after(1.5) { print("harness: the Settings panel opened"); openSettings() }
@@ -1190,7 +1176,7 @@ struct StreamScreen: View {
 
     private func putAwayForOverlay() {
         closeSettings(.overlay)
-        withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false }
+        withAnimation(AppDrawer.motion) { drawerOpen = false }
         windowMenu = nil
         scaleOpen = false
         overlay.setKeyboard(shown: false)
@@ -1210,7 +1196,7 @@ struct StreamScreen: View {
     /// layouts under the pane never change, and no viewport goes to the Mac, while it shows.
     private func openSettings() {
         guard !settingsOpen else { return }
-        withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false }
+        withAnimation(AppDrawer.motion) { drawerOpen = false }
         windowMenu = nil
         scaleOpen = false
         keyboardBeforeSettings = keyboardShown
@@ -1267,7 +1253,7 @@ struct StreamScreen: View {
         #endif
         closeSettings(.bar)
         windowMenu = nil
-        withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false }
+        withAnimation(AppDrawer.motion) { drawerOpen = false }
         menusOpen = true
     }
 
@@ -1628,7 +1614,7 @@ struct StreamScreen: View {
     /// Keys and Hide Thumbnails While Typing, this device's Touch Mode and Hold to Lock Modifiers, whether
     /// Settings offers App Icon, and whether this session may send files. The window list comes before the picture and kind 16 right after it, so a card sees them;
     /// a late change redraws its rows.
-    private var tourFeatures: TourFeatures {
+    private func tourFeatures(laptop: Bool) -> TourFeatures {
         let phone = DuoLayout.phoneArrangement
         let defaults = UserDefaults.standard
         let stops = client.hostDesktopDisplays ?? 1
@@ -1652,7 +1638,8 @@ struct StreamScreen: View {
                             holdToLock: holdToLock,
                             appIcon: AppIconPicker.offered,
                             virtualDesktopApps: client.settings.displayed?.virtualDesktopApps,
-                            files: client.filesOffering == .yes || client.filesOffering == .busy)
+                            files: client.filesOffering == .yes || client.filesOffering == .busy,
+                            laptopDeck: laptop)
     }
 
     #if DEBUG
@@ -1940,7 +1927,7 @@ struct StreamScreen: View {
         let (bar, stripWidth) = plain.clearing(fold, width: width)
         return VStack(spacing: 0) {
             if !hidden {
-                TopBar(client: client, metrics: bar, stripWidth: stripWidth, drawerOpen: $drawerOpen,
+                TopBar(client: client, metrics: bar, stripWidth: stripWidth, preview: preview, drawerOpen: $drawerOpen,
                        keyboardShown: $keyboardShown,
                        textScale: $textScale, scaleOpen: $scaleOpen, windowMenu: $windowMenu,
                        settingsOpen: settingsOpen,
@@ -1965,7 +1952,7 @@ struct StreamScreen: View {
                              keyboardShown: $keyboardShown,
                              textScale: $textScale, scaleOpen: $scaleOpen, windowMenu: $windowMenu,
                              latched: $latched, locked: $locked, overlay: overlay,
-                             settingsOpen: settingsOpen,
+                             settingsOpen: settingsOpen, tourOpen: tour != nil,
                              setSettings: { setSettings($0, restoreKeyboard: $1) },
                              menusOpened: menusOpened, menusClosed: menusClosed,
                              onPanelSize: { if !preview { panelSize = $0 } },
@@ -1979,7 +1966,7 @@ struct StreamScreen: View {
     }
 
     /// The stream panel's shape: rounded inside its margin, square while full screen.
-    private func streamShape(_ hidden: Bool) -> RoundedRectangle { RoundedRectangle(cornerRadius: hidden ? 0 : 12, style: .continuous) }
+    private func streamShape(_ hidden: Bool) -> RoundedRectangle { PanePicture.shape(hidden: hidden) }
 
     /// Under the bar: the stream panel and the drawer (Settings covers the whole screen: StreamScreen's `body`).
     /// In the swipe in's preview, nothing at
@@ -2000,11 +1987,8 @@ struct StreamScreen: View {
         // row latched or locked (ModifierLock.carried, #268).
         let keys = ModifierLock.keyRowOnScreen(upright: false, controlsHidden: hidden, rowDisplaced: false)
         return ZStack(alignment: .topLeading) {
-            Color.black
-
             ZStack {
-                // Scaled and moved by the picture's zoom, inside the clip below.
-                ZoomedStreamView(client: client, zoom: zoom, videoSize: client.videoSize)
+                PanePicture(client: client, zoom: zoom, videoSize: client.videoSize, hidden: hidden, dimmed: drawerOpen)
                 // Same frame as the video, so a touch maps straight onto the streamed frame (through the
                 // zoom, StreamZoom.unzoomedPoint).
                 InputOverlay(videoSize: client.videoSize,
@@ -2041,18 +2025,15 @@ struct StreamScreen: View {
                                  fingersSilent: { client.fingersSilent(strokeBeganAt: $0) })
                 }
             }
-            // Full screen's letterbox is black, as a film's; the panel's own grey otherwise.
-            .background(hidden ? Color.black : Palette.panel)
-            // A locked Mac: its cover over the picture (LockedMac), under the link's line.
-            .overlay { LockedMacShade(client: client) }
+            // What the picture's place says while there is no picture (the first moments, a locked Mac), under the
+            // link's line.
+            .overlay { PictureCover(client: client, shape: streamShape(hidden)) }
             // A recording's count and light (#284), over the cover too: it records what the Mac sends.
-            .overlay { RecordingLight(client: client, linkLineShown: streamLine != nil) }
+            .overlay { OverPicture(videoSize: client.videoSize) { RecordingLight(client: client, linkLineShown: streamLine != nil) } }
             .overlay(alignment: .top) { LinkLineView(text: streamLine, lines: streamLineLines) }
             // Full screen: the picture as one element for VoiceOver, Switch Control and Voice Control.
             .overlay { HiddenPictureElement(hidden: hidden, mac: client.macName.isEmpty ? "The Mac" : client.macName,
                                             show: { showChrome(by: "an assistive technology") }) }
-            .clipShape(streamShape(hidden))
-            .overlay(streamShape(hidden).strokeBorder(Color.white.opacity(hidden ? 0 : 0.09), lineWidth: 1))
             // The panel itself, inside the padding: the size the host fits the Mac window to.
             .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { panelSize = $0 })
             .tourTarget(.stream)
@@ -2061,22 +2042,19 @@ struct StreamScreen: View {
                                          trailing: max(0, screen.width - room.maxX))
                             : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
 
-            // The dim comes after the overlay on purpose: with the drawer open a tap on the dim
+            // The tap area comes after the overlay on purpose: with the drawer open a tap on it
             // closes the drawer instead of clicking the Mac.
             if drawerOpen {
-                Color.black.opacity(0.58)
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false } }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
+                DrawerDim { withAnimation(AppDrawer.motion) { drawerOpen = false } }
 
                 AppDrawer(client: client, drawerOpen: $drawerOpen)
                     .frame(width: 380)
                     .frame(maxHeight: .infinity)
-                    .padding(.leading, 22)
+                    // Under the Apps button, its leading edge the bar's tray's.
+                    .padding(.leading, (DuoLayout.of(screen) == .outerLandscape ? BarMetrics.compact : .regular).padding - GlassTray.ends)
                     .padding(.top, 8)
                     .padding(.bottom, 14)
-                    .transition(.opacity)
+                    .transition(AppDrawer.transition(reduceMotion: reduceMotion))
             }
 
         }
@@ -2119,8 +2097,9 @@ struct LinkLineView: View {
                     .lineLimit(lines)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Capsule(style: .continuous).fill(Palette.bar.opacity(0.92)))
+                    .padding(.vertical, 8)
+                    // Solid, not glass: it stays for as long as the link is behind, over a picture that moves.
+                    .lastingPlate(RoundedRectangle(cornerRadius: 17, style: .continuous))
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .transition(.opacity)
                     .accessibilityAddTraits(.isStaticText)
@@ -2130,7 +2109,7 @@ struct LinkLineView: View {
         .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .top)
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.2), value: text)
+        .animation(.smooth(duration: 0.25), value: text)
     }
 }
 
@@ -2152,50 +2131,221 @@ private struct HiddenUnderSettings: ViewModifier {
     }
 }
 
-// MARK: - A locked Mac's cover
+// MARK: - The picture in its pane
 
-/// What covers the stream while the Mac shows nothing of itself (`StreamClient.lockShade`, LockedMac,
-/// docs/locked-mac-plan.md): an opaque panel with why, then after the unlock "Unlocking…" until its
-/// picture's first keyframe. The picture under it was removed at the lock (HEVCDisplayView.blank), and the
-/// Mac streams a black placeholder meanwhile. It takes no touch: a paired device's keys and taps still
-/// reach a locked screen, where the Mac takes them; off console the Mac drops them. VoiceOver reads it as
-/// one element.
-struct LockedMacShade: View {
+/// The streamed picture where the pane shows it, with the pane's corners on the picture itself, so what is left of the
+/// pane round a picture of another shape is the backdrop and not black bars. Zoomed, the corners are the pane's: the
+/// picture runs past it. The one clip the video has (nested ones cost a pass of their own with every frame), and a
+/// plain rounded rectangle for the same reason. Nothing shows before the first frame.
+struct PanePicture: View {
+    let client: StreamClient
+    @ObservedObject var zoom: StreamZoomModel
+    let videoSize: CGSize
+    let hidden: Bool
+    /// The Apps list is open over it: the picture steps back, and only the picture (the backdrop round it is dark as it is).
+    let dimmed: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    static func shape(hidden: Bool) -> RoundedRectangle { RoundedRectangle(cornerRadius: hidden ? 0 : 12, style: .continuous) }
+
+    var body: some View {
+        GeometryReader { pane in
+            let shown = Self.shown(videoSize: videoSize, zoom: zoom.zoom, pane: pane.size, screenScale: displayScale)
+            let shape = Self.shape(hidden: hidden)
+            ZoomedStreamView(client: client, zoom: zoom, videoSize: videoSize)
+                .frame(width: pane.size.width, height: pane.size.height)
+                .offset(x: -shown.minX, y: -shown.minY)
+                .frame(width: shown.width, height: shown.height, alignment: .topLeading)
+                .overlay(Color.black.opacity(dimmed ? 0.45 : 0))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(hidden ? 0 : 0.1), lineWidth: 0.5))
+                .offset(x: shown.minX, y: shown.minY)
+        }
+        .opacity(videoSize == .zero ? 0 : 1)
+        .allowsHitTesting(false)
+    }
+
+    /// The part of the pane the picture covers: where PictureFit draws it, scaled about the pane's middle and moved as
+    /// ZoomedStreamView does it, and no more than the pane.
+    static func shown(videoSize: CGSize, zoom: StreamZoom, pane: CGSize, screenScale: CGFloat) -> CGRect {
+        let bounds = CGRect(origin: .zero, size: pane)
+        let fit = PictureFit.rect(in: bounds, videoSize: videoSize, screenScale: screenScale)
+        guard fit.width > 0, fit.height > 0 else { return bounds }
+        let zoomed = CGRect(x: bounds.midX + (fit.minX - bounds.midX) * zoom.scale + zoom.offset.width,
+                            y: bounds.midY + (fit.minY - bounds.midY) * zoom.scale + zoom.offset.height,
+                            width: fit.width * zoom.scale, height: fit.height * zoom.scale).intersection(bounds)
+        return zoomed.isNull || zoomed.isEmpty ? bounds : zoomed
+    }
+}
+
+/// Something in a corner of the picture, kept on the picture where the pane is wider or taller than it.
+struct OverPicture<Content: View>: View {
+    let videoSize: CGSize
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { pane in
+            let bounds = CGRect(origin: .zero, size: pane.size)
+            let fit = PictureFit.rect(in: bounds, videoSize: videoSize, screenScale: nil)
+            let place = fit.width >= 160 && fit.height >= 100 ? fit : bounds
+            content()
+                .frame(width: place.width, height: place.height)
+                .offset(x: place.minX, y: place.minY)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - The picture's covers
+
+/// What the picture's place says while it shows no picture: a locked Mac's cover (`StreamClient.lockShade`, LockedMac,
+/// docs/locked-mac-plan.md: why, then after the unlock "Unlocking…" until its picture's first keyframe), or, before a
+/// session's first frame, that the picture is on its way. A locked Mac's is opaque: the picture under it was removed at
+/// the lock (HEVCDisplayView.blank), and the Mac streams a black placeholder meanwhile. It takes no touch: a paired
+/// device's keys and taps still reach a locked screen, where the Mac takes them; off console the Mac drops them.
+/// VoiceOver reads it as one element.
+struct PictureCover: View {
     @ObservedObject var client: StreamClient
+    let shape: RoundedRectangle
+    /// The wait for the first frame has gone on long enough to say what else to try.
+    @State private var slow = false
+
+    private var mac: String { client.macName.isEmpty ? "your Mac" : client.macName }
+    private var waiting: Bool {
+        #if DEBUG
+        if Self.photo != nil { return true }
+        #endif
+        return client.connected && client.videoSize == .zero && client.lockShade == nil
+    }
+
+    #if DEBUG
+    /// The harness's `-SillPictureWaiting now|slow`: the wait for the first frame, or the same wait gone on too long
+    /// (the mock Mac always has a picture).
+    private static let photo = UserDefaults.standard.string(forKey: "SillPictureWaiting")
+    #endif
 
     var body: some View {
         ZStack {
             if let shade = client.lockShade {
-                Palette.panel
-                VStack(spacing: 10) {
-                    if shade == .unlocking {
-                        ProgressView().tint(Palette.muted)
-                    } else {
-                        Image(systemName: shade == .locked(.otherUser) ? "person.2.fill" : "lock.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
+                StreamCover(symbol: shade == .unlocking ? nil : shade == .locked(.otherUser) ? "person.2.fill" : "lock.fill",
+                            title: LockedMac.title(mac: client.macName, shade: shade),
+                            detail: LockedMac.detail(shade: shade, paired: client.settings.host?.sessionPaired))
+                    .transition(.opacity)
+            } else if waiting {
+                StreamCover(symbol: nil, title: "Opening \(mac)",
+                            detail: slow ? "Still waiting for its picture. Make sure the Mac is awake, or pick a window in Apps."
+                                         : "Its picture shows here in a moment.")
+                    .transition(.opacity)
+                    .task {
+                        slow = false
+                        #if DEBUG
+                        if Self.photo == "slow" { slow = true; return }
+                        #endif
+                        try? await Task.sleep(for: .seconds(6))
+                        if !Task.isCancelled { withAnimation(.smooth(duration: 0.25)) { slow = true } }
                     }
-                    Text(LockedMac.title(mac: client.macName, shade: shade))
-                        .font(.headline)
-                        .foregroundStyle(Palette.text)
-                        .multilineTextAlignment(.center)
-                    if let detail = LockedMac.detail(shade: shade, paired: client.settings.host?.sessionPaired) {
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.muted)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: 440)
-                .accessibilityElement(children: .combine)
-                .transition(.opacity)
             }
         }
+        .clipShape(shape)
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.2), value: client.lockShade)
+        .animation(.smooth(duration: 0.25), value: client.lockShade)
+        .animation(.smooth(duration: 0.25), value: waiting)
+    }
+}
+
+/// A cover's look, wherever the picture goes: the porthole, what the Mac is doing, and what happens next. With no
+/// `symbol` something is under way, and a spinner says so. The porthole goes where the room is too low for it.
+struct StreamCover: View {
+    let symbol: String?
+    let title: String
+    let detail: String?
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(hex: 0x0B4660), Palette.bar], startPoint: .top, endPoint: .bottom)
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 20) {
+                    Porthole(diameter: 88)
+                    words
+                }
+                words
+            }
+            .padding(20)
+            .frame(maxWidth: 440)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView().tint(Palette.text).controlSize(.small)
+                }
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.center)
+            }
+            if let detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.barLabel)
+                    .multilineTextAlignment(.center)
+                    .contentTransition(.opacity)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+// MARK: - The bars' glass
+
+/// The one piece of glass a bar's buttons sit in. It is paint behind them: the buttons' rects, gaps and touches are the
+/// layout's own. It reaches `sides` past its buttons above and below and `ends` at its ends, so the lit button's fill,
+/// which reaches 2 pt past its rect, keeps the same 4 pt all round with corners of the same middle (26 less 4), and the
+/// tray's edge is the picture's (8 pt in a layout whose rows start at 14). The trackpad's corners are the same 26.
+struct GlassTray: ViewModifier {
+    static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+    static let lit = RoundedRectangle(cornerRadius: 26 - sides, style: .continuous)
+    static let sides: CGFloat = 4
+    static let ends: CGFloat = 6
+    /// The Aa ruler is out: it stands alone, and the tray goes with the buttons it unfolds over.
+    var away = false
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .shipPlate(Self.shape)
+                .padding(.vertical, -Self.sides)
+                .padding(.horizontal, -Self.ends)
+                .opacity(away ? 0 : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func glassTray(away: Bool = false) -> some View { modifier(GlassTray(away: away)) }
+
+    /// Over the picture for a moment (a chip, the Apps list, a thumbnail's lights, the tour): glass, with enough of the
+    /// bar's own colour on it that white words read on the white page most windows are (6.3:1, the quiet ones 5.1:1, even if the glass itself dimmed nothing). The
+    /// colour is laid on rather than asked of the glass as a tint, which the system thins as it likes.
+    func picturePlate<S: Shape>(_ shape: S) -> some View {
+        background(shape.fill(Palette.bar.opacity(0.72))).shipPlate(shape)
+    }
+
+    /// Over the picture for longer than a moment (the link's line, the recording light, a transfer under way): the
+    /// colour of glass without being any, since glass over the picture is drawn again with every frame.
+    func lastingPlate<S: InsettableShape>(_ shape: S) -> some View {
+        background(shape.fill(Palette.bar.opacity(0.86)))
+            .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
     }
 }
 
@@ -2240,6 +2390,8 @@ private struct TopBar: View {
     /// The book pose: the strip's width, so that it ends short of the fold (BarMetrics.clearing);
     /// nil: it takes the room there is, as before.
     var stripWidth: CGFloat? = nil
+    /// The swipe in's picture of the bar (StreamScreen's `revealPreview`).
+    var preview = false
     @Binding var drawerOpen: Bool
     @Binding var keyboardShown: Bool
     @Binding var textScale: Double?
@@ -2262,8 +2414,9 @@ private struct TopBar: View {
                    accessibilityLabel: drawerOpen ? "Close the app list" : "Open the app list",
                    action: {
                        setSettings(false, false)
-                       withAnimation(.easeOut(duration: 0.18)) { drawerOpen.toggle() }
+                       withAnimation(AppDrawer.motion) { drawerOpen.toggle() }
                    })
+                .glassTray()
 
             WindowStrip(client: client, width: metrics.thumbWidth, height: metrics.thumbHeight,
                         radius: metrics.thumbRadius, spacing: metrics.thumbSpacing,
@@ -2275,71 +2428,68 @@ private struct TopBar: View {
             // The book pose: the fold's band, and nothing on it, between the strip and the buttons.
             if stripWidth != nil { Spacer(minLength: 0) }
 
-            // The Mac's menus of the streamed app, next to the thumbnails because they are the picked
-            // window's app's. Only while the Mac sent some, and where the bar holds it: with none the
-            // strip takes its room back.
-            if client.menus.hasMenus, menusFit {
-                MacMenuButton(client: client, width: metrics.buttonWidth, height: metrics.buttonHeight,
-                              spacing: metrics.buttonSpacing, onOpen: menusOpened, onClose: menusClosed)
-                    .opacity(scaleOpen ? 0 : 1)    // under the Aa ruler, as the buttons after Aa
+            HStack(spacing: metrics.gap) {
+                // The Mac's menus of the streamed app, next to the thumbnails because they are the picked
+                // window's app's. Only while the Mac sent some, and where the bar holds it: with none the
+                // strip takes its room back.
+                if client.menus.hasMenus, menusFit {
+                    MacMenuButton(client: client, width: metrics.buttonWidth, height: metrics.buttonHeight,
+                                  spacing: metrics.buttonSpacing, onOpen: menusOpened, onClose: menusClosed)
+                        .opacity(scaleOpen ? 0 : 1)    // under the Aa ruler, as the buttons after Aa
+                        .allowsHitTesting(!scaleOpen)
+                        .transition(.opacity)
+                }
+
+                // Text size: the host sizes the Mac window to the panel divided by this scale, so a
+                // bigger number means a smaller Mac window and bigger text here. The slider unfolds to
+                // the right, over the two buttons after it, which fade while it is open.
+                TextScaleControl(scale: $textScale, open: $scaleOpen,
+                                 width: metrics.buttonWidth, height: metrics.buttonHeight,
+                                 pointsPerStep: metrics.buttonHeight >= 60 ? 44 : 40,
+                                 iconSpacing: metrics.buttonSpacing,
+                                 offered: client.textScaleOffersOff, available: client.textScaleSelectable,
+                                 unavailableHint: client.textScaleUnavailableHint)
+
+                button(open: keyboardShown, symbol: "keyboard", label: "Keyboard",
+                       accessibilityLabel: keyboardShown ? "Hide the keyboard" : "Show the keyboard",
+                       action: { setSettings(false, false); toggleKeyboard() })
+                    .opacity(scaleOpen ? 0 : 1)
                     .allowsHitTesting(!scaleOpen)
-                    .transition(.opacity)
+
+                // The Desktop on the Mac's stop it shows, and with two stops or more the next at a tap
+                // (DesktopDisplays): "Desktop 2", a dot per stop while the Desktop streams.
+                let desktop = client.desktopButton
+                button(open: client.active == .desktop, symbol: desktop.symbol, label: desktop.label,
+                       accessibilityLabel: desktop.accessibilityLabel,
+                       action: { client.tapDesktop() })
+                    .desktopStops(desktop, inset: metrics.buttonHeight >= 60 ? 5 : 3.5)
+                    .opacity(scaleOpen ? 0 : 1)
+                    .allowsHitTesting(!scaleOpen)
+                    .tourTarget(.desktop)
+
+                // Leave's old slot: Disconnect is the Settings panel's pinned last row now.
+                button(open: settingsOpen, symbol: "gearshape", label: "Settings",
+                       accessibilityLabel: settingsOpen ? "Close settings" : "Settings for \(client.macName.isEmpty ? "the Mac" : client.macName)",
+                       action: { setSettings(!settingsOpen, true) })
+                    .opacity(scaleOpen ? 0 : 1)
+                    .allowsHitTesting(!scaleOpen)
+                    .tourTarget(.settings)
             }
-
-            // Text size: the host sizes the Mac window to the panel divided by this scale, so a
-            // bigger number means a smaller Mac window and bigger text here. The slider unfolds to
-            // the right, over the two buttons after it, which fade while it is open.
-            TextScaleControl(scale: $textScale, open: $scaleOpen,
-                             width: metrics.buttonWidth, height: metrics.buttonHeight,
-                             pointsPerStep: metrics.buttonHeight >= 60 ? 44 : 40,
-                             offered: client.textScaleOffersOff, available: client.textScaleSelectable,
-                             unavailableHint: client.textScaleUnavailableHint)
-
-            button(open: keyboardShown, symbol: "keyboard", label: "Keyboard",
-                   accessibilityLabel: keyboardShown ? "Hide the keyboard" : "Show the keyboard",
-                   action: { setSettings(false, false); toggleKeyboard() })
-                .opacity(scaleOpen ? 0 : 1)
-                .allowsHitTesting(!scaleOpen)
-
-            // The Desktop on the Mac's stop it shows, and with two stops or more the next at a tap
-            // (DesktopDisplays): "Desktop 2", a dot per stop while the Desktop streams.
-            let desktop = client.desktopButton
-            button(open: client.active == .desktop, symbol: desktop.symbol, label: desktop.label,
-                   accessibilityLabel: desktop.accessibilityLabel,
-                   action: { client.tapDesktop() })
-                .desktopStops(desktop, inset: metrics.buttonHeight >= 60 ? 5 : 3.5)
-                .opacity(scaleOpen ? 0 : 1)
-                .allowsHitTesting(!scaleOpen)
-                .tourTarget(.desktop)
-
-            // Leave's old slot: Disconnect is the Settings panel's pinned last row now.
-            button(open: settingsOpen, symbol: "gearshape", label: "Settings",
-                   accessibilityLabel: settingsOpen ? "Close settings" : "Settings for \(client.macName.isEmpty ? "the Mac" : client.macName)",
-                   action: { setSettings(!settingsOpen, true) })
-                .opacity(scaleOpen ? 0 : 1)
-                .allowsHitTesting(!scaleOpen)
-                .tourTarget(.settings)
+            .glassTray(away: scaleOpen)
         }
-        .animation(.easeOut(duration: 0.16), value: scaleOpen)
-        .animation(.easeOut(duration: 0.18), value: client.menus.hasMenus)
+        .animation(.smooth(duration: 0.2), value: scaleOpen)
+        .animation(.smooth(duration: 0.2), value: client.menus.hasMenus)
         .frame(height: metrics.height)
         .padding(.horizontal, metrics.padding)
-        // The bar's colour runs to the screen edge; its contents stay inside the safe area.
-        .background(Palette.bar.ignoresSafeArea(edges: .top))
+        // The screen's backdrop is behind it; the swipe in's preview, over the hidden picture, brings its own.
+        .background { if preview { StreamBackdrop(client: client).ignoresSafeArea(edges: .top) } }
     }
 
     private func button(open: Bool, symbol: String, label: String, accessibilityLabel: String,
                         action: @escaping () -> Void) -> some View {
         BarButton(open: open, width: metrics.buttonWidth, height: metrics.buttonHeight,
                   accessibilityLabel: accessibilityLabel, action: action) {
-            VStack(spacing: metrics.buttonSpacing) {
-                Image(systemName: symbol)
-                    .font(.system(size: 22))
-                    .foregroundStyle(open ? Palette.accent : Palette.text)
-                Text(label)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(open ? Palette.accent : Palette.barLabel)
-            }
+            BarLabel(symbol: symbol, label: label, open: open, spacing: metrics.buttonSpacing)
         }
     }
 }
@@ -2359,25 +2509,51 @@ enum Spotlight {
     }
 }
 
+/// A bar button's symbol over its word. The symbols sit in a box of one height, so the words of a bar share one line
+/// whatever each symbol's own height (the keyboard's is 15 pt, the gear's 21), as a tab bar's do; Aa's letters get the
+/// same box (`TextScaleControl`).
+struct BarLabel: View {
+    static let iconBox: CGFloat = 24
+
+    let symbol: String
+    let label: String
+    let open: Bool
+    var iconSize: CGFloat = 22
+    var spacing: CGFloat = 4
+
+    var body: some View {
+        VStack(spacing: spacing) {
+            Image(systemName: symbol)
+                .font(.system(size: iconSize))
+                .foregroundStyle(Palette.text)
+                .frame(height: Self.iconBox)
+            Text(label)
+                .font(.system(size: 11, weight: open ? .semibold : .medium))
+                .foregroundStyle(open ? Palette.text : Palette.barLabel)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+    }
+}
+
 /// A bar button: 66×66 in the roomy top bar, 64×58 in the compact one and the portrait window bar,
-/// 56×50 with a 14 pt radius in the outer display's portrait bar, and 50 pt tall with its share of
-/// the row's width in a phone's row 1.
+/// 56×50 in the outer display's portrait bar, and 50 pt tall with its share of the row's width in a phone's
+/// row 1. It has no surface of its own: the glass is the tray's round all of them (`GlassTray`), and only the one whose
+/// thing is showing is filled.
 struct BarButton<Content: View>: View {
     let open: Bool
     let width: CGFloat
     let height: CGFloat
-    let radius: CGFloat
     let accessibilityLabel: String
     let action: () -> Void
     let content: () -> Content
 
-    init(open: Bool, width: CGFloat = 66, height: CGFloat = 66, radius: CGFloat = 16,
+    init(open: Bool, width: CGFloat = 66, height: CGFloat = 66,
          accessibilityLabel: String,
          action: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
         self.open = open
         self.width = width
         self.height = height
-        self.radius = radius
         self.accessibilityLabel = accessibilityLabel
         self.action = action
         self.content = content
@@ -2385,13 +2561,29 @@ struct BarButton<Content: View>: View {
 
     var body: some View {
         Button(action: action) {
-            content()
-                .frame(width: width, height: height)
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(open ? Palette.controlOpen : Palette.control))
+            content().frame(width: width, height: height)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle(open: open))
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+/// The lit fill behind a bar button, and the same one faintly under a finger: at once as it lands, fading as it
+/// lifts.
+private struct BarButtonStyle: ButtonStyle {
+    let open: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                GlassTray.lit
+                    .fill(open ? Palette.controlOpen : .white)
+                    .opacity(configuration.isPressed ? (open ? 0.7 : 0.16) : (open ? 1 : 0))
+                    .padding(.horizontal, -2)
+                    .animation(configuration.isPressed ? nil : .smooth(duration: 0.2), value: configuration.isPressed)
+                    .animation(.smooth(duration: 0.2), value: open)
+            }
+            .contentShape(Rectangle())
     }
 }
 
@@ -2422,13 +2614,13 @@ struct DesktopStopDots: View {
                 // label above (an 8 pt line of its own overlapped "Desktop 3" in a 58 pt window bar).
                 Text(counter)
                     .font(.system(size: dot + 3, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Palette.accent)
+                    .foregroundStyle(Palette.text)
                     .frame(height: dot)
             } else if face.dots > 0 {
                 HStack(spacing: dot * 0.75) {
                     ForEach(1...face.dots, id: \.self) { i in
                         Circle()
-                            .fill(Palette.accent.opacity(i == face.lit ? 1 : 0.32))
+                            .fill(Palette.text.opacity(i == face.lit ? 1 : 0.35))
                             .frame(width: dot, height: dot)
                     }
                 }
@@ -2456,15 +2648,11 @@ struct TextScaleControl: View {
     @Binding var open: Bool
     var width: CGFloat = 66
     var height: CGFloat = 66
-    var radius: CGFloat = 16
     /// Finger travel (and ruler spacing) per detent; smaller in the tighter bars so the ruler,
     /// centred on the button, stays inside the screen.
     var pointsPerStep: CGFloat = 44
-    /// A fixed height for "Aa", and the space under it, so its value lines up with the labels of
-    /// bar buttons whose symbols sit in a box of that height (a phone's row 1); nil: as tall as the
-    /// text, 2 pt over the value (every bar that has always had it).
-    var iconBox: CGFloat? = nil
-    var iconSpacing: CGFloat = 2
+    /// The space under "Aa", whose box is the bar's symbols' (`BarLabel.iconBox`), so its value lines up with their words.
+    var iconSpacing: CGFloat = 4
     /// Whether the ruler has an Off detent (`TextScale.detents`, `TextScale.offersOff`).
     var offered = true
     /// Whether Aa can be used now (`TextScale.selectable`: only while a window streams). Otherwise
@@ -2492,24 +2680,17 @@ struct TextScaleControl: View {
     @State private var startX: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: iconBox == nil ? 2 : iconSpacing) {
-            if let iconBox {
-                Text("Aa")
-                    .font(.system(size: height >= 60 ? 19 : 17, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(height: iconBox)
-            } else {
-                Text("Aa")
-                    .font(.system(size: height >= 60 ? 19 : 17, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-            }
+        VStack(spacing: iconSpacing) {
+            Text("Aa")
+                .font(.system(size: height >= 60 ? 19 : 18, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .frame(height: BarLabel.iconBox)
             Text(TextScale.title(at: position))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Palette.barLabel)
         }
         .opacity(available ? 1 : Self.unavailableOpacity)     // dimmed: Aa sizes a window, and none streams
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.control))
         .opacity(open ? 0 : 1)
         .overlay {
             // Centred on the button: the thumb is where the finger came down.
@@ -2586,7 +2767,7 @@ struct TextScaleControl: View {
         func x(_ value: Double) -> CGFloat { midX + CGFloat((value - live) / 0.25) * step }
         let steps = self.steps
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.controlOpen)
+            GlassTray.lit.fill(Palette.controlOpen)
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Palette.barLabel.opacity(0.35))
                     .frame(width: step * CGFloat(steps.count - 1), height: 3)
@@ -2623,7 +2804,8 @@ struct TextScaleControl: View {
                 .offset(x: midX - 30, y: max(midY - 34, -1))
         }
         .frame(width: w, height: height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(GlassTray.lit)
+        .overlay(GlassTray.lit.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
     }
 
     /// 0.5, 0.75, 1, 1.25, 1.5: trailing zeros dropped, and "1" rather than "1.0".
@@ -2680,6 +2862,9 @@ struct WindowStrip: View {
     static func tourBand(pad: CGFloat) -> EdgeInsets {
         EdgeInsets(top: max(0, pad - 5), leading: 0, bottom: max(0, pad - 6), trailing: 0)
     }
+    /// What of the row lies past the strip's ends, which fade there and only there: a thumbnail that is whole looks whole.
+    private struct Past: Equatable { var before = false, after = false }
+    @State private var past = Past()
     @State private var lifted: UInt32? = nil
     @State private var liftOffset: CGFloat = 0
     @State private var liftStartIndex = 0
@@ -2723,10 +2908,14 @@ struct WindowStrip: View {
         }
         .coordinateSpace(name: "strip")
         .scrollDisabled(lifted != nil)
+        .onScrollGeometryChange(for: Past.self) { g in
+            Past(before: g.contentOffset.x > 1, after: g.contentOffset.x + g.containerSize.width < g.contentSize.width - 1)
+        } action: { _, now in past = now }
         .frame(maxWidth: .infinity)
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+        .mask(LinearGradient(stops: [.init(color: past.before ? .clear : .black, location: 0),
+                                     .init(color: .black, location: 1 - fade),
                                      .init(color: .black, location: fade),
-                                     .init(color: .clear, location: 1)],
+                                     .init(color: past.after ? .clear : .black, location: 1)],
                              startPoint: .leading, endPoint: .trailing))
         .onChange(of: client.windows) { _, now in
             // A window that closed or minimized takes its menu, and any drag, with it.
@@ -2879,20 +3068,13 @@ struct WindowLightsMenu: View {
             let below = at.below, x = at.x, y = at.y
             ZStack {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform: dismiss)
-                HStack(spacing: 6) {
+                HStack(spacing: 3) {
                     light(.close, Color(hex: 0xFF5F57), "xmark", "Close")
                     light(.minimize, Color(hex: 0xFEBC2E), "minus", "Minimize")
                     light(.fullScreen, Color(hex: 0x28C840), "arrow.up.left.and.arrow.down.right", "Full Screen")
                 }
-                .padding(.horizontal, 10)
                 .frame(width: w, height: h)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Palette.control)
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
-                )
+                .picturePlate(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .position(x: x, y: y)
                 .transition(.scale(scale: 0.8, anchor: below ? .top : .bottom).combined(with: .opacity))
             }
@@ -2910,11 +3092,13 @@ struct WindowLightsMenu: View {
                         .foregroundStyle(.black.opacity(0.65))
                 }
                 Text(label)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Palette.barLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.text)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .frame(width: 60)
+            .frame(width: 60, height: 54)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label) window")
@@ -2960,11 +3144,19 @@ private struct WindowThumbnail: View {
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-            // The active halo sits under the app badge: the badge's bar-coloured ring then reads as
-            // cutting through the halo, instead of the halo slicing across the icon. It follows the
-            // thumbnail's own radius so both sizes keep the same 3 pt gap.
-            .overlay { if isActive { halo } }
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            // The active halo follows the thumbnail's own radius, so both sizes keep the same 3 pt gap.
+            .overlay { if isActive { halo.transition(.opacity) } }
+            .animation(.smooth(duration: 0.2), value: isActive)
+            // The badge's place, and 2 pt round it, cut out of the thumbnail and its halo: what shows round the
+            // icon is the screen's own backdrop, whatever colour that is.
+            .overlay(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: badgeCorner + 2, style: .continuous)
+                    .frame(width: badge + 4, height: badge + 4)
+                    .offset(x: -8, y: 8)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
             // The badge barely scales with the thumbnail; it is the app's identity, not chrome,
             // so it only shrinks once, to 22 pt, on the outer display's smallest bar.
             .overlay(alignment: .bottomLeading) { appBadge.offset(x: -6, y: 6) }
@@ -2991,17 +3183,10 @@ private struct WindowThumbnail: View {
         }
     }
 
-    /// The app icon, with a 2 pt bar-coloured ring around it so it cuts through the thumbnail's
-    /// edge and its halo instead of sitting on top of them.
+    private var badgeCorner: CGFloat { (badge * 0.29).rounded() }      // 7 at 24 pt, 6 at 22
+
     private var appBadge: some View {
-        let corner = (badge * 0.29).rounded()      // 7 at 24 pt, 6 at 22
-        return AppIcon(image: icon, name: window.appName, size: badge, radius: corner,
-                       fontSize: (badge * 0.42).rounded())
-            .background {
-                RoundedRectangle(cornerRadius: corner + 2, style: .continuous)
-                    .fill(Palette.bar)
-                    .frame(width: badge + 4, height: badge + 4)
-            }
+        AppIcon(image: icon, name: window.appName, size: badge, radius: badgeCorner, fontSize: (badge * 0.42).rounded())
     }
 }
 
@@ -3043,6 +3228,8 @@ private struct OpenApp: Identifiable {
 struct AppDrawer: View {
     @ObservedObject var client: StreamClient
     @Binding var drawerOpen: Bool
+    /// Its search field took the keyboard, or gave it back.
+    var searching: (Bool) -> Void = { _ in }
     @State private var search = ""
     /// The search field has the keyboard. Set only by DEBUG `-SillDrawerSearch` (ContentView's
     /// contract); a tap focuses the field as before.
@@ -3086,15 +3273,35 @@ struct AppDrawer: View {
                             }
                         }
                     }
+                    .padding(.bottom, Self.inset)
                 }
                 .scrollIndicators(.hidden)
+                // The rows fade out at the panel's edge instead of being cut there.
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    }
+                }
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.bar))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.65), radius: 30, x: 0, y: 24)
+        .padding([.horizontal, .top], Self.inset)
+        .clipShape(Self.shape)
+        .picturePlate(Self.shape)
+        .onChange(of: searchFocused) { _, now in searching(now) }
+        .onDisappear { searching(false) }
+    }
+
+    /// The panel's corners, and its search field's and rows' inside them: the same middle.
+    private static let radius: CGFloat = 26
+    private static let inset: CGFloat = 12
+    private static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    static let rowRadius = radius - inset
+
+    /// How the list comes and goes, from under its button; under Reduce Motion it fades.
+    static let motion = Animation.snappy(duration: 0.24)
+    static func transition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity)
     }
 
     /// A locked Mac (`StreamClient.lockWhy`): one line in place of the search field and both lists, read
@@ -3112,7 +3319,7 @@ struct AppDrawer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control))
+        .background(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous).fill(.white.opacity(0.11)))
     }
 
     /// The off-console view's line, in the locked line's look (person.2.fill), read by VoiceOver as it is.
@@ -3129,7 +3336,7 @@ struct AppDrawer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control))
+        .background(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous).fill(.white.opacity(0.11)))
     }
 
     private var searchField: some View {
@@ -3150,7 +3357,7 @@ struct AppDrawer: View {
         }
         .frame(height: 48)
         .padding(.horizontal, 14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control))
+        .background(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous).fill(.white.opacity(0.11)))
         #if DEBUG
         .onAppear(perform: searchFromLaunchArguments)
         #endif
@@ -3224,7 +3431,7 @@ struct AppDrawer: View {
     private func launch(_ bundleID: String) {
         let there = opensThere
         client.launch(bundleID: bundleID)
-        if there { withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false } }
+        if there { withAnimation(Self.motion) { drawerOpen = false } }
     }
 
     /// First window of the app, or the next one if this app is already showing. On the Virtual Desktop, the app is sent as
@@ -3241,7 +3448,7 @@ struct AppDrawer: View {
             target = app.windows[(index + 1) % app.windows.count]
         }
         client.select(.window(target.id))
-        withAnimation(.easeOut(duration: 0.18)) { drawerOpen = false }
+        withAnimation(Self.motion) { drawerOpen = false }
     }
 }
 
@@ -3280,16 +3487,36 @@ struct DrawerRow<Leading: View>: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.muted)
                         .fixedSize()
+                        .padding(.trailing, 6)      // its end is text, not an icon with air of its own
                 }
             }
             .padding(.horizontal, 10)
             .frame(height: height)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(highlighted ? Palette.control : Color.clear))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DrawerRowStyle(highlighted: highlighted))
+    }
+}
+
+private struct DrawerRowStyle: ButtonStyle {
+    let highlighted: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: AppDrawer.rowRadius, style: .continuous)
+                .fill(Color.white.opacity(configuration.isPressed ? 0.22 : highlighted ? 0.14 : 0)))
+    }
+}
+
+/// Everything beside the open list but the bar: a tap there closes the list and never reaches the Mac or a key. It draws
+/// nothing (the picture dims itself, PanePicture's `dimmed`), so no edge of it ever shows on the backdrop.
+struct DrawerDim: View {
+    let close: () -> Void
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(perform: close)
+            .accessibilityHidden(true)
     }
 }
 

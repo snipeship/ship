@@ -244,7 +244,7 @@ enum VirtualDesktopApps {
         var words: String {
             switch self {
             case .refused: return "Accessibility did not move it there"
-            case .noAccessibility: return "Sill needs Accessibility to move windows"
+            case .noAccessibility: return "Ship needs Accessibility to move windows"
             case .fullScreen: return "its window is in full screen"
             }
         }

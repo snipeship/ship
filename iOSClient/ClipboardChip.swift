@@ -27,15 +27,15 @@ struct ClipboardChip: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .animation(.easeOut(duration: 0.2), value: client.clipboardChip)
-        .animation(.easeOut(duration: 0.2), value: client.clipboardNote)
+        .animation(.smooth(duration: 0.25), value: client.clipboardChip)
+        .animation(.smooth(duration: 0.25), value: client.clipboardNote)
     }
 
     private var chip: some View {
         HStack(spacing: 10) {
             Image(systemName: "doc.on.clipboard")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.barLabel)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ClipboardPolicy.Copy.chipTitle(mac: mac))
@@ -45,7 +45,7 @@ struct ClipboardChip: View {
                     .truncationMode(.middle)
                 Text(ClipboardPolicy.Copy.chipSubtitle(rightAway: pasteRightAway))
                     .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(Palette.barLabel)
                     .lineLimit(1)
             }
             .layoutPriority(-1)
@@ -55,43 +55,92 @@ struct ClipboardChip: View {
                                                                 images: ClipboardPolicy.deviceOffersImages(imagesOn: imagesOn, hostClipboard: client.hostClipboard)))
             .accessibilityAddTraits(.isStaticText)
             ClipboardPasteButton(client: client)
-            Button(action: { client.dismissClipboardChip() }) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(ClipboardPolicy.Copy.dismiss)
+            ChipClose(label: ClipboardPolicy.Copy.dismiss) { client.dismissClipboardChip() }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(Capsule(style: .continuous).fill(Palette.bar))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .chipPlate()
         .accessibilityElement(children: .contain)
     }
 
     private func noteView(_ note: ClipboardNote) -> some View {
+        ChipNote(symbol: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill", warning: note.warning,
+                 text: note.text, spoken: note.spoken)
+    }
+}
+
+// MARK: - What every chip over the picture is made of
+
+extension View {
+    /// A chip's plate and the room inside it: its buttons' distance from the edge on the trailing side, the words' on the
+    /// leading one. `lasting`: a chip that stays while something runs, solid (`lastingPlate`), because glass over the
+    /// picture is drawn again with every frame. `stacked`: a chip of two rows, whose capsule's ends would cut into its words.
+    @ViewBuilder func chipPlate(lasting: Bool = false, stacked: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: stacked ? 26 : 25, style: .continuous)
+        let padded = padding(.leading, 16)
+            .padding(.trailing, stacked ? 12 : 7)
+            .padding(.top, stacked ? 14 : 7)
+            .padding(.bottom, stacked ? 12 : 7)
+        if lasting { padded.lastingPlate(shape) } else { padded.picturePlate(shape) }
+    }
+}
+
+/// A chip's button: a white capsule for the thing to do, a quiet one beside it for the other. 36 pt tall and touched 44.
+struct ChipButtonStyle: ButtonStyle {
+    var primary = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(primary ? Palette.deep : Palette.text)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(.white.opacity((primary ? 1 : 0.18) * (configuration.isPressed ? 0.75 : 1))))
+            .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
+/// A chip's Cancel or Dismiss: a small cross, touched 44 pt round.
+struct ChipClose: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.barLabel)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle().inset(by: -4))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A chip that only says something: what happened, and how it went. It takes no touch.
+struct ChipNote: View {
+    let symbol: String
+    let warning: Bool
+    let text: String
+    var spoken: String? = nil
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(note.warning ? Color.orange : Palette.accent)
+            Image(systemName: symbol)
+                .foregroundStyle(warning ? Palette.signal : Palette.good)
                 .accessibilityHidden(true)
-            Text(note.text)
+            Text(text)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Capsule(style: .continuous).fill(Palette.bar))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .font(.footnote.weight(.medium))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .picturePlate(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(note.spoken)
+        .accessibilityLabel(spoken ?? text)
         .accessibilityAddTraits(.isStaticText)
     }
 }

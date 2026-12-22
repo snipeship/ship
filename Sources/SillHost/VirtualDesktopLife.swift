@@ -50,7 +50,7 @@ struct VirtualDesktopLife: Equatable {
 
     /// What the coordinator sees at a look.
     struct Seen: Equatable {
-        /// The Virtual Desktop's switch (HostConfig.virtualDesktop: Settings › Displays, the menu, a paired device).
+        /// The Virtual Desktop's switch (HostConfig.virtualDesktop: Settings › Streaming, the menu, a paired device).
         var switchOn = false
         /// A device streams the Desktop on the Virtual Desktop's stop, or asks for it there now: a step onto it, the
         /// switch turned on from a device (which shows it at once, open decision 12), the Desktop coming back to its
@@ -282,7 +282,7 @@ struct VirtualDesktopLife: Equatable {
         let raw = environment[testGraceVariable] ?? ""
         guard asked || !raw.isEmpty else { return (false, nil, []) }
         guard testHost else {
-            return (false, nil, ["\(testVariable) and \(testGraceVariable) ignored: only a --synthetic test host takes them, never Sill.app."])
+            return (false, nil, ["\(testVariable) and \(testGraceVariable) ignored: only a --synthetic test host takes them, never Ship.app."])
         }
         guard asked, stops else {
             return (false, nil, ["\(testVariable) and \(testGraceVariable) ignored: they need SILL_TEST_DISPLAYS, whose stops are the screens, and \(testVariable)=1."])

@@ -1,8 +1,20 @@
-# Developing Sill
+# Developing Ship
 
-How to build, run and test Sill from this repository. For help with using
-Sill, see the [Support](https://getsill.app/support) page on
-[getsill.app](https://getsill.app).
+How to build, run and test Ship from this repository. Ship is a personal fork of
+Sill; the README says what it is and how to install it.
+
+This guide is Sill's, and "Sill" in it is the same two apps under their old name.
+The parts below down to "The command-line host", and "The iOS app", are brought up
+to date. In the rest, read it with these differences:
+
+- The Mac app is Ship.app, its log `~/Library/Logs/Ship/Ship.log`, and its bundle ID
+  `local.snipeship.sill.mac`: use that wherever a `defaults` command says
+  `me.saffer.sill.mac`. The iOS app's is `local.snipeship.sill`.
+- Every session comes over Tailscale (Remote access, below). There is no Bonjour, no
+  Direct Wireless Connection, no pairing over the cable and no update check, so the
+  parts on those describe code that no longer runs here.
+- The iOS app needs iOS 26, and can be on the tailnet by itself (Tailscale in the
+  iOS app, below).
 
 Until 2026-09-25 this was the README, so where a plan in `docs/` mentions "the
 README", it means a section here. `CLAUDE.md` has the rules for all work and the
@@ -13,18 +25,19 @@ every test hook, `docs/COMPATIBILITY.md` the compatibility floor, and
 ## Overview
 
 Pipeline: `SCStream (420f) → VTCompressionSession (HEVC, real time, no B-frames)
-→ Network.framework TLS 1.3 over TCP + Bonjour → AVSampleBufferDisplayLayer`
+→ Network.framework TLS 1.3 over TCP, through Tailscale → AVSampleBufferDisplayLayer`
 
 - `Sources/StreamProtocol/`: the wire format, shared by both sides. The iOS
   project links this package for it.
 - `Sources/SillHost/`: the host itself (the `SillHostCore` library): capture,
   encode, network, input, the virtual display, pairing and remote access.
-- `Sources/SillMenuBar/`: Sill.app, the menu bar host. `Sources/SillHostCLI/`:
+- `Sources/SillMenuBar/`: Ship.app, the menu bar host. `Sources/SillHostCLI/`:
   `SillHost`, the same host on the command line.
 - `Sources/CaptureProbe/` and `Sources/VirtualDisplayProbe/`: tools for
   diagnosis and experiments, not shipped.
 - `iOSClient/`: the iPhone and iPad app, `Sill.xcodeproj`.
-- `Packaging/`: Sill.app's `Info.plist`, its development and release
+- `Tailscale/`: Tailscale's library and the small Go bridge to it, for the iOS app.
+- `Packaging/`: Ship.app's `Info.plist`, its development and release
   entitlements, and the iOS app's export options for App Store Connect.
   `Scripts/`: `make-app.sh`, and the test tools below. `design/`: the icon, the
   disk image's background and the App Store screenshots (see its README).
@@ -42,32 +55,33 @@ accepted (`sudo xcodebuild -license accept`). With only the Command Line Tools
 selected, the default build system fails to start; `swift build -c release
 --build-system native` works there as a fallback.
 
-Sill is built with Xcode 27, for macOS 14 or later and iOS 17 or later (the
-deployment targets). The iOS app needs Xcode 27.1 or a later 27: it reads the
+Ship is built with Xcode 27, for macOS 14 or later and iOS 26 or later (the
+deployment targets; iOS 26 is where Liquid Glass begins). The iOS app needs Xcode 27.1 or a later 27: it reads the
 iPhone Duo's hinge and fold through the iOS 27.1 SDK (`if #available(iOS
-27.1, *)`, so it still runs on iOS 17), and built with the 27.0 SDK it would
+27.1, *)`, so it still runs on iOS 26), and built with the 27.0 SDK it would
 run on the Duo in a compatibility window, 871×669 and sideways only.
 
-### Sill.app, the menu bar host
+### Ship.app, the menu bar host
 
 ```
 Scripts/make-app.sh --install --open
 ```
 
 That builds the `SillMenuBar` executable with SwiftPM, wraps it into
-`Sill.app` (bundle ID `me.saffer.sill.mac`, the icon compiled from
+`Ship.app` (bundle ID `local.snipeship.sill.mac`, the icon compiled from
 `Packaging/AppIcon.icon`, the Icon Composer document the iOS app's primary icon
 is too), signs it with your Apple Development identity, quits a
-running Sill (its streamed window goes home first), replaces
-`/Applications/Sill.app` and opens it. Run the same command after every change.
-Without `--install` it only builds `.build/Sill.app`. It will not replace an
-`/Applications/Sill.app` that is not this app (an iPad build of the client, say).
+running Ship or Sill (its streamed window goes home first), replaces
+`/Applications/Ship.app` and opens it. Run the same command after every change.
+An installed Sill.app with this bundle ID goes: two copies would want the same port,
+keys and settings. Without `--install` it only builds `.build/Ship.app`. It will not
+replace an `/Applications/Ship.app` that is not this app (an iPad build of the client, say).
 `SILL_INSTALL_DIR=~/Applications Scripts/make-app.sh --install` installs it in
 another folder. With no Apple Development identity in the keychain it signs ad
 hoc and says so, and then Screen Recording and Accessibility have to be granted
 again after every rebuild (see Permissions).
 
-`SILL_UNIVERSAL=1 Scripts/make-app.sh` builds a universal Sill.app, arm64 and
+`SILL_UNIVERSAL=1 Scripts/make-app.sh` builds a universal Ship.app, arm64 and
 x86_64, as the releases and the nightlies are (#62): one build per architecture,
 each in its own scratch path under `.build/universal`, joined with `lipo`, then
 stamped, iconized and signed as usual. It takes about twice as long, and
@@ -82,16 +96,16 @@ every slice's signature. On the Intel Mac, `Sill.app/Contents/MacOS/Sill
 --virtual-display-selftest` checks the virtual display (moving the pointer onto
 it for a moment) and `--encoder-selftest` the video encoder.
 
-Sill lives in the menu bar: no Dock icon, no window at launch. The menu shows
-whether it is visible on the network, each connected device with its frame
-rate, frame age, round trip and how it is connected ("Wired", "Wi-Fi" or
-"Direct"; from away, "through Tailscale" or "over the internet"), and what is
-streaming; it holds the
-virtual display, frame rate, quality and resolution controls, Direct Wireless
-Connection, Remote Access… and Pair iPhone or iPad… (see Pairing at home and
-Remote access below), Launch at Login, Permissions, Show Log… and Settings…
-(⌘,). Settings › Devices lists the paired devices, with Require pairing and
-Show the pairing window to screen sharing.
+Ship lives in the menu bar: no Dock icon; a new Mac opens the welcome window
+once. The menu's first line says how things stand ("Ready for your iPhone",
+"Your iPhone is connected, showing Safari"), with a line under it for what needs
+you, when something does. Then Disconnect while a device is connected (it goes home
+and stays there until you tap this Mac on it again), Pair a Device…, Quality with
+Resolution, Settings… (⌘,) and Quit Ship. Settings has four sections: General (login,
+clipboard, files, the log), Devices (whether this Mac can be reached, the paired
+devices, the port), Streaming (quality, sound, displays) and Privacy (the
+permissions, the dark screen, the lock, the pairing window and screen sharing). Frame
+rates, frame ages and round trips are in the log.
 Changes apply at once; a change to a streaming setting restarts the current
 stream for a moment. Opening Sill.app while it runs (Finder,
 Spotlight) shows Settings, which is also where Quit Sill is when the menu bar
@@ -315,16 +329,37 @@ with the rate (the knob is per 60 fps, 1–200 Mbps).
 
 ### The iOS app
 
-1. Open `iOSClient/Sill.xcodeproj`. It already links the local
+1. Run `Scripts/build-tailscale.sh` (Tailscale in the iOS app, below), or skip it and
+   use the Tailscale app on the device.
+2. Open `iOSClient/Sill.xcodeproj`. It already links the local
    `StreamProtocol` package (this folder), sets Swift 5 language mode, and
-   carries an `Info.plist` with `NSLocalNetworkUsageDescription`,
-   `NSBonjourServices = [_sill._tcp]`, the camera text for the pairing scanner
-   and the `sill` URL scheme (a pairing link always asks before it pairs).
-2. Target → Signing & Capabilities → pick your team. Change the bundle
-   identifier if `me.saffer.sill` collides with something (it does on any team
-   but the project's own).
-3. Run on a real device on the same Wi-Fi (or with Direct Wireless Connection
-   on in Sill on the Mac). Tap the Mac's name; the first time, pair it (Pairing
+   carries an `Info.plist` with the local network and camera texts and the `sill`
+   URL scheme (a pairing link always asks before it pairs).
+3. Target → Signing & Capabilities → pick your team. Change the bundle
+   identifier if `local.snipeship.sill` is taken on your team.
+4. Run on a real device, connect it to Tailscale and pair it with the Mac.
+
+#### Tailscale in the iOS app
+
+`Tailscale/` holds a small Go package over Tailscale's own library (tsnet), pinned in
+`go.mod`. It makes the app a device on the tailnet with no VPN profile and no
+extension: the node runs in the app and hands `RemoteConnector` a port on 127.0.0.1
+that leads to one port of one Mac. TLS and the pinned keys run inside it, unchanged,
+from the app to the Mac. `TailnetNode.swift` is the only Swift that knows the library.
+
+`Scripts/build-tailscale.sh` builds it (Go 1.27.4 or later; the first run downloads the
+pinned modules). The result is git-ignored, and an app built without it works through
+the Tailscale app alone. `Tailscale/test.sh` tests the Go side on 127.0.0.1, against
+Tailscale's own test control server. No test signs in, and none uses this Mac's
+Tailscale. The way in is the Tailscale app's tunnel when it is on, which costs less
+battery, and the app's own node otherwise.
+
+What only a real iPhone can show: coming back after the app was suspended, moving from
+Wi-Fi to cellular in a session, and heat.
+
+#### Sill's own way in (until 2026-12)
+
+The rest of this part is from before Tailscale was the only way in. Tap the Mac's name; the first time, pair it (Pairing
    at home, below). Its row ends in where the device sees it: "Wi-Fi", "Wired"
    (a cable), "Direct", or nothing when it can't tell; "Not paired" before a
    pairing, and "Update Sill" for a Mac whose Sill is too old for this build. A
@@ -538,7 +573,7 @@ Noah's, in the step file of 2026-11-18 (`docs/steps/2026-11-18-virtual-desktop-2
 
 The Virtual Desktop (phase 2b of `docs/virtual-desktop-plan.md` as revised
 2026-11-18; #281, #91): a desktop of Sill's own after this Mac's screens, the
-Desktop button's last stop. Off by default; turned on in Settings › Displays'
+Desktop button's last stop. Off by default; turned on in Settings › Streaming's
 "Add a desktop for your devices", the menu's Virtual Desktop item, a paired
 device's Settings panel (home or away; an unpaired one's switch is disabled), or
 the CLI's `--virtual-desktop[=device|main|WxH@S[:HZ]]` (`virtualDesktop`,
@@ -555,12 +590,12 @@ a side and 800 on the longer, the least macOS keeps sharp, as Noah's probes
 P3 and P4 found it, so with its controls showing an iPhone 15 Pro's is 1297 ×
 540 on its side and 866 × 540 upright, the picture scaled; the size that works
 if macOS does not keep it) and rate, or the main display's mode,
-a size chosen in Settings › Displays, or one typed there (Custom…: pixels,
+a size chosen in Settings › Streaming, or one typed there (Custom…: pixels,
 Retina, 24 to 120 Hz, up to the largest budget of the devices this Mac knows,
 twice a device's screen each way at 120 Hz; a device with a smaller budget gets
 the picture scaled, and a picture wider than this Mac's encoder takes is scaled
 to fit it) (taken the next time it is made); kept while a device shows it and
-5 s after (Settings › Displays' Keep it after no device shows it: 5 or 30 seconds,
+5 s after (Settings › Streaming's Keep it after no device shows it: 5 or 30 seconds,
 5 by default; the CLI's --virtual-desktop-wait=5|30), while locked until the
 unlock; removed at once off console or when turned off; at most one make or
 removal every 3 s and ten a minute; never the main display beside a real
@@ -609,7 +644,7 @@ main window (else its frontmost) moved over, made to fit the Virtual Desktop's v
 share of the room as where it was; one on it already is brought forward. Either way its app is made active and the window
 key, so the device's keys go to it. The windows it brought over go back where they were when the Virtual Desktop goes, and
 come back with the others when it returns. A window in full screen on a real screen, a move Accessibility refuses, or no
-Accessibility at all: picked as before, one line. On by default; Settings › Displays' "Open apps on the Virtual Desktop"
+Accessibility at all: picked as before, one line. On by default; Settings › Streaming's "Open apps on the Virtual Desktop"
 under its switch (disabled while it is off), a paired device's Settings (its row under the Virtual Desktop's), the CLI's
 `--no-virtual-desktop-apps` (`virtualDesktopApps` in `me.saffer.sill.mac`). A tapped thumbnail, or the Apps list anywhere
 else, picks as before. Sill.log: "Virtual Desktop: opening Notes there for iPad mini; its first window goes onto it when it
@@ -781,7 +816,7 @@ the package reference. Nothing else. A new source file needs its four
   me.saffer.sill.mac` and `tccutil reset Accessibility me.saffer.sill.mac`,
   then `defaults delete me.saffer.sill.mac askedScreenRecording` and
   `defaults delete me.saffer.sill.mac askedAccessibility`, open Sill again and
-  use Allow… in Settings › Permissions. The `defaults` step matters: Sill
+  use Allow… in Settings › Privacy. The `defaults` step matters: Sill
   shows each system alert only once and remembers that it did, so without it
   Allow… only opens System Settings, where the reset has removed Sill from both
   lists. (Adding /Applications/Sill.app to both lists with + works too.)
@@ -2196,9 +2231,9 @@ paired for Remote Access connects at home with no further step.
   with Screen Sharing, Apple Remote Desktop or a VNC app such as Screens): Sill
   keeps its pairing window out of what these apps show, so through them Pair
   iPhone or iPad… seems to open nothing (issue #108). Turn on **Show the
-  pairing window to screen sharing** in Settings › Devices (off by default; it
+  pairing window to screen sharing** in Settings › Privacy (off by default; it
   applies at once, to a window already open too), then tap the Mac's row on
-  the device, or choose Pair iPhone or iPad… in the Sill menu: the window, its
+  the device, or choose Pair a Device… in the menu: the window, its
   QR code and its code show in the remote view. What the switch changes is
   what Screen Sharing, Apple Remote Desktop and VNC viewers see: while it is
   on, anyone who can see the Mac's screen through them can read a code, so
@@ -2258,12 +2293,12 @@ port forward on your router. There is no Sill server: the iPhone or iPad dials
 the Mac itself. It is off until you turn it on, and only devices you paired can
 connect (TLS 1.3, each end pinned to the other's key).
 
-1. On the Mac: Sill › Settings › Remote Access, turn on Remote access. Sill
+1. On the Mac: Settings › Devices, Let devices connect (on from the start). Ship
    listens on TCP port 7455 (Change… picks another) and lists the addresses a
    device will use: your Tailscale address and its MagicDNS name, another VPN,
    this network's address.
 2. Pair each device once, at home or away (a device already paired at home is
-   paired for this too): Pair iPhone or iPad… in the Sill menu shows a QR code
+   paired for this too): Pair a Device… in the menu shows a QR code
    and a 12-digit code for five minutes. On the device, tap Add a Mac… at the
    bottom of the connect screen and point it at the code, or choose Enter Code
    Instead and type the address and the code the window shows. With Tailscale,
@@ -2329,14 +2364,13 @@ on the Mac itself (a userspace Tailscale or WireGuard node, an SSH tunnel, a
 proxy: the remote door sees it come from this Mac, loopback or one of the Mac's
 own addresses, and the log says "Remote client connected: … through a relay on
 this Mac (127.0.0.1:…)"; issue #326, docs/away-through-relay-plan.md), the Mac
-streams at the away quality, Low at Standard resolution until you change it,
-and its log says "Away from home: …"; a device at home connected at the same
-time brings the home quality back for every device ("Home quality again: …"). A
-device away that picks a Quality or Resolution sets the away pair, never the
-home one; Sill.app saves both (`awayBitrate` and `awayCaptureScale` beside
-`bitrate` and `captureScale`), Settings › Streaming shows both, and the menu's
-Quality says "Away from home now: …" while the away pair runs. The device's
-Settings panel says which runs ("Away: Low · Standard"). A device away also
+streams at the away quality, and its log says "Away from home: …". Since
+2026-12-21 that is the one Quality and the one Resolution, from the start
+Balanced · Retina (15 Mbps per 60 fps), unless a separate away value was chosen
+before: Ship.app keeps one saved then (`awayBitrate`, `awayCaptureScale` beside
+`bitrate` and `captureScale`), a device's pick moves it, and a pick in the menu's
+Quality or in Settings › Streaming, which show what a device's stream runs at,
+puts the one setting in its place. A device away also
 asks for 60 fps even if its screen shows 120, which halves what the Mac sends.
 
 When the link cannot carry the quality (the Mac held frames back in three
@@ -2625,7 +2659,7 @@ settings in the defaults domain `SillMenuBar` (delete it after), and takes:
   Test Pattern Mode" line.
 - `-SillLogFile <path>`, `-SillSetAfter '<s> key=value[,key=value][; <s> …]'`
   and `-SillQuitAfter <s>`.
-- `-SillRenderPreviews <dir>`: the Settings panes, the menu's cards, the
+- `-SillRenderPreviews <dir>`: the Settings panes, the welcome and pairing windows, the
   glyphs and `menu.txt`, with no permission needed. Render them from
   `.build/Sill.app/Contents/MacOS/Sill` to see what Sill.app looks like: only
   the bundle's copy records the real SDK, and the bare binary draws the pre-26
@@ -2634,7 +2668,7 @@ settings in the defaults domain `SillMenuBar` (delete it after), and takes:
   takes these too.
 - The Settings window on a short screen (issue #59):
   `-SillSettingsAfter '<s> <tab>[; <s> <tab> …]'` opens Settings on that tab
-  (its name or the start of one: `remote`, `general`, `displays`, `virtual`) s seconds
+  (its name or the start of one: `general`, `devices`, `streaming`, `privacy`) s seconds
   after launch, as the menu does, and 0.6 s later prints the window's frame,
   the pane's whole height and how much of it shows ("shows 596 of 909,
   scrolls"), the visible frame it fits in and the cap. A step can also be
@@ -2652,7 +2686,7 @@ settings in the defaults domain `SillMenuBar` (delete it after), and takes:
   ```
   SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 \
     .build/release/SillMenuBar --synthetic -SillTestScreenHeight 700 \
-    -SillSettingsAfter '2 general; 4 remote; 6 height=500; 8 height=0' -SillQuitAfter 10
+    -SillSettingsAfter '2 general; 4 devices; 6 height=500; 8 height=0' -SillQuitAfter 10
   ```
 
 Sill.app itself ignores every `-Sill…After` argument, `-SillTestScreenHeight`,

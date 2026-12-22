@@ -36,7 +36,7 @@ S = set(args.scenario)
 START = time.time()
 lock = threading.Lock()
 
-APP = {'type': 'apps', 'id': '6816359860', 'attributes': {'bundleId': 'me.saffer.sill', 'name': 'Sill – Mac Streaming'}}
+APP = {'type': 'apps', 'id': '6816359860', 'attributes': {'bundleId': 'me.saffer.sill', 'name': 'Ship – Mac Streaming'}}
 OTHER_APP = {'type': 'apps', 'id': '1111111111', 'attributes': {'bundleId': 'me.saffer.sill.other', 'name': 'Another'}}
 GROUPS = [
     {'id': 'g-insiders', 'name': 'Insiders', 'isInternalGroup': True, 'hasAccessToAllBuilds': False, 'publicLinkEnabled': False},

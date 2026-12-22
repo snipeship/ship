@@ -12,7 +12,7 @@ final class PairingWindowState {
     var offer: RemoteAccess.PairingOffer?
 }
 
-/// "Pair iPhone or iPad" (docs/remote-access-plan.md §6.2, docs/home-pairing-plan.md §6.3): a
+/// "Pair a Device" (docs/remote-access-plan.md §6.2, docs/home-pairing-plan.md §6.3): a
 /// standalone window, not a sheet, because a device near the Mac can open it (its ask, or Pair This
 /// iPad…) while Settings is closed. One instance: opening it again brings it forward with the same
 /// code. Closing it cancels the pairing window, and the code dies with it.
@@ -23,7 +23,7 @@ final class PairingWindowState {
 /// can never swallow a password being typed in another app.
 ///
 /// Screen sharing (Screen Sharing, Apple Remote Desktop, VNC apps) leaves it out (`sharingType =
-/// .none`) unless Settings › Devices' "Show the pairing window to screen sharing" is on, whoever
+/// .none`) unless Settings › Privacy's "Show the pairing window to screen sharing" is on, whoever
 /// opened it (PairingWindowSharing, issue #108); a change applies at once to a window already open
 /// (`applySharing`, from the app delegate). `.none` is a best effort only (ScreenCaptureKit is
 /// reported to ignore it from macOS 15); what keeps the code off every device, whatever the switch
@@ -35,9 +35,9 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
 
     init(model: AppModel) {
         self.model = model
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600), styleMask: [.titled, .closable],
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: PairDeviceView.width, height: 560), styleMask: [.titled, .closable],
                               backing: .buffered, defer: true)
-        window.title = "Pair iPhone or iPad"
+        window.title = "Pair a Device"
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
         // Before the window is ever on screen (`show` sets it again with its offer).
@@ -80,7 +80,7 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
     /// The window shows a code or a pairing's outcome.
     var isShowing: Bool { window?.isVisible == true && state.offer != nil }
 
-    /// Settings › Devices' "Show the pairing window to screen sharing" on the window, for its offer:
+    /// Settings › Privacy's "Show the pairing window to screen sharing" on the window, for its offer:
     /// as each offer shows, and at once when the switch changes (an open window follows it).
     func applySharing() {
         window?.sharingType = PairingWindowSharing.pairingWindow(switchOn: model.settings.showPairingWindowToScreenSharing,
@@ -112,7 +112,7 @@ private struct LivePairDeviceView: View {
             PairDeviceView(offer: offer, status: status, remoteAccess: model.settings.config.remoteAccess,
                            actions: PairDeviceView.Actions(turnOn: { model.turnOnRemoteAccess() },
                                                            newCode: { model.pairDevice() },
-                                                           changePort: { model.showSettings?(.remoteAccess) },
+                                                           changePort: { model.showSettings?(.devices) },
                                                            close: close))
                 // Remote Access turned off (or the pane's Cancel) closed the pairing: so does the window.
                 .onChange(of: status.pairing) { _, pairing in
@@ -122,9 +122,10 @@ private struct LivePairDeviceView: View {
     }
 }
 
-/// The QR code, the typed path's address and code, and the state of this pairing. Values in,
+/// One sentence, the QR code and the code to type on solid white (whatever the window's appearance: a camera and a
+/// person across the desk both read black on white best), what is left of its time, and Cancel. Values in,
 /// actions out, so the previews can draw every state. A window a device opened (`offer.byDevice`)
-/// says who asked and from where, and has no Address row and no Remote Access line: the device
+/// says who asked and from where, and has no address and no Remote Access line: the device
 /// pairs at the door it asked on, and the window is the home door's alone.
 struct PairDeviceView: View {
     struct Actions {
@@ -133,6 +134,8 @@ struct PairDeviceView: View {
         var changePort: () -> Void = {}
         var close: () -> Void = {}
     }
+
+    static let width: CGFloat = 400
 
     let offer: RemoteAccess.PairingOffer
     let status: RemoteStatus
@@ -158,7 +161,7 @@ struct PairDeviceView: View {
             if offer.byDevice { return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom) }
             switch status.listener {
             case .portInUse(let p): return .doorDown("Can’t pair while port \(p) is in use.")
-            case .failed: return .doorDown("Can’t pair: remote access couldn’t start. Sill tries again every 30 seconds.")
+            case .failed: return .doorDown("Can’t pair: Ship couldn’t start listening. It tries again every 30 seconds.")
             case .off, .listening: return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom)
             }
         case .paired(let name): return .paired(name)
@@ -181,36 +184,21 @@ struct PairDeviceView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if offer.byDevice {
-                // The name went through SafeText in the host, as every device-supplied name does.
-                Text(Self.askedLine(offer))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Point it at this code, or tap Enter Code Instead and type the code.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                if let who = offer.requestedBy {
-                    Text("\(who) asked to pair.")
-                        .font(.headline)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("In Sill on your iPhone or iPad, tap this Mac, or tap Add a Mac… when you’re away, then point it at this code.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            QRCodeView(text: offer.url, spent: isSpent)
-                .opacity(isWaiting || isSpent ? 1 : 0.2)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 18) {
+            Text(sentence)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            card
             lower
             if !remoteAccess, !offer.byDevice {
-                Text("Remote Access is off. Paired devices can connect away from home once you turn it on.")
+                Text("Devices can’t connect until you turn that on.")
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             buttons
         }
-        .padding(20)
-        .frame(width: 440)
+        .padding(24)
+        .frame(width: Self.width)
         .task(id: phase) {
             // Paired: closes itself after 3 s, unless the Turn On line still has something to say
             // (never on a window a device opened, which has no such line).
@@ -220,78 +208,92 @@ struct PairDeviceView: View {
         }
     }
 
+    /// The one sentence: what to do now, or what became of this pairing. A device's name went through SafeText in the
+    /// host, as every device-supplied name does.
+    private var sentence: String {
+        switch phase {
+        case .paired(let name): return "\(StateLine.shortName(name)) is paired."
+        case .stopped: return "Pairing stopped after 5 wrong codes."
+        case .expired: return "This code expired."
+        case .closed: return "This code no longer works."
+        case .doorDown(let text): return text
+        case .waiting:
+            if offer.byDevice { return Self.askedLine(offer) + " Scan this code with it." }
+            if let who = offer.requestedBy { return "\(StateLine.shortName(who)) asked to pair. Scan this code with it." }
+            return "Open Ship on your iPhone and scan this code."
+        }
+    }
+
+    // MARK: The card
+
+    @ViewBuilder private var card: some View {
+        if isSpent {
+            // No camera may read it any more, so it is gone; what is left to do is under it.
+            Group {
+                if case .paired = phase {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Image(systemName: "qrcode").foregroundStyle(.tertiary)
+                }
+            }
+            .font(.system(size: 72))
+            .frame(maxWidth: .infinity, minHeight: 150)
+            .accessibilityHidden(true)
+        } else {
+            VStack(spacing: 0) {
+                QRCodeView(text: offer.url)
+                Text(offer.groupedCode)
+                    .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Code \(offer.groupedCode)")
+                    .padding(.bottom, 20)
+            }
+            .frame(maxWidth: .infinity)
+            .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // The code works again once the door is back.
+            .opacity(isWaiting ? 1 : 0.2)
+        }
+    }
+
     // MARK: Under the code
 
     @ViewBuilder private var lower: some View {
         switch phase {
-        case .waiting(let triesLeft, let wrongFrom) where offer.byDevice:
-            VStack(alignment: .leading, spacing: 10) {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Code").foregroundStyle(.secondary)
-                        Text(offer.groupedCode)
-                            .font(.system(size: 22, weight: .medium, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
-                countdown
-                if let wrongFrom {
-                    Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                Text("A paired device can see and control this Mac.")
-                    .foregroundStyle(.secondary)
-                Text("Didn’t ask for this? Click Cancel.")
-                    .foregroundStyle(.secondary)
-            }
         case .waiting(let triesLeft, let wrongFrom):
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Can’t scan? Tap Enter Code Instead, and type:")
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Address").foregroundStyle(.secondary)
-                        let shown = address
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(shown.primary).textSelection(.enabled)
-                            if let other = shown.secondary {
-                                // "or" is a text of its own, so selecting the address never takes it along.
-                                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                    Text("or")
-                                    Text(other).textSelection(.enabled)
-                                }
-                                .foregroundStyle(.secondary)
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                    }
-                    GridRow {
-                        Text("Code").foregroundStyle(.secondary)
-                        Text(offer.groupedCode)
-                            .font(.system(size: 22, weight: .medium, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
-                countdown
+            VStack(spacing: 6) {
                 if let wrongFrom {
-                    Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    Warning("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.")
                 }
-                Text("A paired device can see and control this Mac.")
-                    .foregroundStyle(.secondary)
+                if !offer.byDevice { typing }
+                countdown
+                if offer.byDevice { Text("Didn’t ask for this? Click Cancel.") }
             }
-        case .paired(let name):
-            Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
-        case .stopped:
-            Text("Pairing stopped after \(5) wrong codes.")
-        case .expired:
-            Text("This code expired.")
-        case .closed:
-            Text("This code no longer works.")
-        case .doorDown(let text):
-            Label(text, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        case .paired:
+            Text("It can use this Mac from anywhere now.").foregroundStyle(.secondary)
+        case .stopped, .expired:
+            Text("Make a new one to go on.").foregroundStyle(.secondary)
+        case .closed, .doorDown:
+            EmptyView()
+        }
+    }
+
+    /// The typed path's address, on a line of its own so that selecting it takes nothing else along.
+    private var typing: some View {
+        let shown = address
+        return VStack(spacing: 2) {
+            Text("To type the code instead, use this address:")
+            Text(shown.primary).foregroundStyle(.primary).textSelection(.enabled)
+            if let other = shown.secondary {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("or")
+                    Text(other).textSelection(.enabled)
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 
@@ -307,10 +309,10 @@ struct PairDeviceView: View {
         }
     }
 
-    /// A window a device opened: its first line, "iPad (iPad14,1) on this network asked to pair.",
+    /// A window a device opened: its first line, "iPad on this network asked to pair.",
     /// which VoiceOver also announces as it comes up (PairDeviceWindowController.show).
     static func askedLine(_ offer: RemoteAccess.PairingOffer) -> String {
-        "\(offer.requestedBy ?? "A device") \(offer.askedFrom ?? "on this network") asked to pair."
+        "\(offer.requestedBy.map(StateLine.shortName) ?? "A device") \(offer.askedFrom ?? "on this network") asked to pair."
     }
 
     static func countdown(until end: Date, now: Date) -> String {
@@ -329,10 +331,9 @@ struct PairDeviceView: View {
     // MARK: Buttons
 
     private var buttons: some View {
-        HStack {
-            Spacer()
+        HStack(spacing: 10) {
             if !remoteAccess, !offer.byDevice {
-                Button("Turn On Remote Access", action: actions.turnOn)
+                Button("Let Devices Connect", action: actions.turnOn)
             }
             switch phase {
             case .waiting, .closed:
@@ -350,8 +351,11 @@ struct PairDeviceView: View {
                 Button("Cancel", action: actions.close)
                     .keyboardShortcut(.cancelAction)
                 Button("Change Port…", action: actions.changePort)
+                    .keyboardShortcut(.defaultAction)
             }
         }
+        .controlSize(.large)
+        .padding(.top, 2)
     }
 }
 
@@ -453,7 +457,7 @@ struct CableNoticeView: View {
 
     static let showsFor: Duration = .seconds(10)
 
-    static func firstLine(_ name: String) -> String { "\(name) is paired with this Mac." }
+    static func firstLine(_ name: String) -> String { "\(StateLine.shortName(name)) is paired with this Mac." }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -470,7 +474,7 @@ struct CableNoticeView: View {
                 Text("It paired by itself over the USB cable, and can connect over Wi\u{2011}Fi and nearby from now on too.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let removeProblem {
-                    Warning("\(name) is still paired: Sill couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again.")
+                    Warning("\(name) is still paired: Ship couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again.")
                 }
             }
             HStack {
@@ -498,13 +502,11 @@ struct CableNoticeView: View {
 }
 
 /// A QR code, always dark on white with a 4-module quiet zone, each module a whole number of
-/// pixels: about 220 pt for the symbol. The bitmap is made at the screen's own pixel size and
+/// pixels: about 250 pt for the symbol. The bitmap is made at the screen's own pixel size and
 /// shown 1:1, because a scaled image is smoothed on some drawing paths (`.interpolation(.none)`
 /// was ignored when the previews rendered it), and a camera reads crisp edges best.
 struct QRCodeView: View {
     let text: String
-    /// The code no longer works: its place stays, empty, so nothing moves and no camera reads it.
-    var spent = false
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -512,20 +514,12 @@ struct QRCodeView: View {
             // A whole number of points, so centring never lands the bitmap on half a pixel (which
             // smooths every module's edge); the spare pixel is more white quiet zone.
             let side = (CGFloat(image.width) / displayScale).rounded(.up)
-            if spent {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.secondary.opacity(0.12))
-                    .overlay(Image(systemName: "qrcode").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary))
-                    .frame(width: side, height: side)
-                    .accessibilityHidden(true)
-            } else {
-                Image(decorative: image, scale: displayScale)
-                    .frame(width: side, height: side, alignment: .topLeading)
-                    .background(Color.white)
-                    .accessibilityElement()
-                    .accessibilityLabel("Pairing code image")
-                    .accessibilityAddTraits(.isImage)
-            }
+            Image(decorative: image, scale: displayScale)
+                .frame(width: side, height: side, alignment: .topLeading)
+                .background(Color.white)
+                .accessibilityElement()
+                .accessibilityLabel("Pairing code to scan")
+                .accessibilityAddTraits(.isImage)
         }
     }
 }
@@ -535,7 +529,7 @@ struct QRCodeView: View {
 enum QRCode {
     static let quietZone = 4
     /// The symbol's size on screen, before rounding down to whole pixels per module.
-    static let symbolPoints: CGFloat = 220
+    static let symbolPoints: CGFloat = 250
     private static var cached: (text: String, scale: CGFloat, image: CGImage)?
 
     /// The code for `text` at `displayScale`, each module a whole number of pixels. The last one is

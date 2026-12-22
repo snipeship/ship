@@ -1,5 +1,5 @@
 // Checks RemovableVolumesPermission (Sources/SillMenuBar/RemovableVolumesPermission.swift; AGENT-RULES
-// rule 16, Noah, 2026-11-29: every permission has its row in Settings › Permissions): what the row says
+// rule 16, Noah, 2026-11-29: every permission has its row in Settings › Privacy): what the row says
 // in each of macOS's answers, its words, where its button goes, and the files section's warning while
 // Removable Volumes is refused. Compiled alone with swiftc, build.sh:
 //   swiftc -O Sources/SillMenuBar/RemovableVolumesPermission.swift Tests/checks/permission-rows/main.swift
@@ -38,8 +38,8 @@ for access in [P.Access.allowed, .denied, .notAsked, .unknown] {
 // Its words, in the form of Screen Recording's and Accessibility's: the name macOS gives it, one line
 // of what it is for, sentence case, typographic quotes and the ellipsis character.
 same(P.title, "Removable Volumes", "title (Files & Folders' own name)")
-same(P.explanation, "Lets Sill show the apps on your external drives on your iPhone or iPad, and save files from devices to a folder on one. macOS asks the first time Sill needs it.", "explanation")
-check(P.explanation.hasPrefix("Lets Sill "), "the explanation starts as the other rows' do")
+same(P.explanation, "Lets Ship show the apps on your external drives on your iPhone or iPad, and save files from devices to a folder on one. macOS asks the first time Ship needs it.", "explanation")
+check(P.explanation.hasPrefix("Lets Ship "), "the explanation starts as the other rows' do")
 same(P.allowed, "Allowed", "allowed word (PermissionRow's)")
 same(P.openSettings, "Open System Settings…", "button (PermissionRow's once asked)")
 same(P.notAsked, "Not asked yet", "not asked")
@@ -55,24 +55,24 @@ check(P.onAnotherDisk("/Volumes/Stick/From iPad"), "a folder on a drive")
 check(P.onAnotherDisk("/Volumes/Stick"), "a drive's top")
 check(!P.onAnotherDisk("/Volumes/"), "/Volumes/ itself")
 check(!P.onAnotherDisk("/Volumes"), "/Volumes itself")
-check(!P.onAnotherDisk("/Users/noah/Downloads/Sill"), "a folder in the home folder")
+check(!P.onAnotherDisk("/Users/noah/Downloads/Ship"), "a folder in the home folder")
 check(!P.onAnotherDisk("/VolumesX/Stick"), "a folder whose name starts as /Volumes does")
 check(!P.onAnotherDisk("/Users/noah/Volumes/Stick"), "a Volumes folder inside the home folder")
-check(!P.onAnotherDisk(nil), "Downloads › Sill (nil)")
+check(!P.onAnotherDisk(nil), "Downloads › Ship (nil)")
 
 // The files section's warning: only while refused, and only for a folder on another disk.
 let drive = "/Volumes/Stick/From iPad", home = "/Users/noah/Desktop/From iPad"
 same(P.filesWarning(folderPath: drive, access: .denied),
-     "If this folder is on an external drive, Sill can’t save files there. Allow Removable Volumes in Settings › Permissions.",
+     "If this folder is on an external drive, Ship can’t save files there. Allow Removable Volumes in Settings › Privacy.",
      "refused, a folder on a drive")
 for access in [P.Access.allowed, .notAsked, .unknown] {
     same(P.filesWarning(folderPath: drive, access: access), nil, "\(access), a folder on a drive")
 }
 for access in [P.Access.allowed, .denied, .notAsked, .unknown] {
     same(P.filesWarning(folderPath: home, access: access), nil, "\(access), a folder in the home folder")
-    same(P.filesWarning(folderPath: nil, access: access), nil, "\(access), Downloads › Sill")
+    same(P.filesWarning(folderPath: nil, access: access), nil, "\(access), Downloads › Ship")
 }
-check(P.filesRefused.contains(P.title) && P.filesRefused.contains("Settings › Permissions"),
+check(P.filesRefused.contains(P.title) && P.filesRefused.contains("Settings › Privacy"),
       "the warning names the row and where it is")
 
 print(failures == 0 ? "ok   permission-rows: \(checks) checks" : "FAIL permission-rows: \(failures) of \(checks) checks failed")

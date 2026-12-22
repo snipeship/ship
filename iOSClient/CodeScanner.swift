@@ -52,46 +52,57 @@ struct CodeScanner: View {
     /// Refused, now or just now in answer to this view's own question.
     private var denied: Bool { mode == .denied || (mode == .live && (access == .denied || access == .restricted)) }
 
+    static let radius: CGFloat = 28
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control)
-                if denied {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Sill can’t use the camera. Enter the code instead, or allow the camera in Settings.")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Palette.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                        .frame(minHeight: 44)
+        ZStack {
+            RoundedRectangle(cornerRadius: Self.radius, style: .continuous).fill(denied ? Palette.control : Palette.deep)
+            if denied {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Ship can’t use the camera. Allow it in Settings, or enter the code instead.")
+                        .font(.body)
+                        .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                } else if mode == .live {
-                    // Not yet asked: the frame alone while the system's question is up.
-                    if access == .authorized {
-                        ScannerRepresentable(onPayload: { handle($0, tapped: $1) })
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    Frame()
-                } else {
-                    Frame()
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 44, weight: .light))
-                        .foregroundStyle(Palette.muted)
+                    .font(.headline)
+                    .foregroundStyle(Palette.accent)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
                 }
+                .padding(24)
+                .frame(maxWidth: 420, maxHeight: .infinity, alignment: .leading)
+            } else if mode == .live {
+                // Not yet asked: the frame alone while the system's question is up.
+                if access == .authorized {
+                    ScannerRepresentable(onPayload: { handle($0, tapped: $1) })
+                        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+                }
+                Frame()
+            } else {
+                Frame()
+                Image(systemName: "qrcode")
+                    .font(.system(size: 64, weight: .ultraLight))
+                    .foregroundStyle(Palette.muted)
             }
-            .accessibilityElement(children: denied ? .contain : .ignore)
-            .accessibilityLabel(denied ? "" : mac.map(DiscoveryPolicy.HomeCopy.viewfinderLabel) ?? "Camera. Point it at the code on your Mac.")
+        }
+        // The edge a panel has, so the frame reads as one over the dark sea of the night.
+        .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1).allowsHitTesting(false))
+        .accessibilityElement(children: denied ? .contain : .ignore)
+        .accessibilityLabel(denied ? "" : mac.map { DiscoveryPolicy.HomeCopy.viewfinderLabel(mac: $0) } ?? "Camera. Point it at the code on your Mac.")
+        .overlay(alignment: .bottom) {
+            // On the picture, on its own dark ground, so it reads whatever the camera sees.
             if !denied {
-                Text(notSill ? "That’s not a Sill code." : retryNeedsTap ? "Tap the code to try again."
-                     : mac.map(DiscoveryPolicy.HomeCopy.viewfinderCaption) ?? "Point at the code on your Mac")
-                    .font(.system(size: 13))
-                    .foregroundStyle(notSill ? Color.orange : Palette.muted)
+                Text(notSill ? "That code isn’t from Ship." : retryNeedsTap ? "Tap the code to try again."
+                     : mac.map { DiscoveryPolicy.HomeCopy.viewfinderCaption(mac: $0) } ?? "Point at the code on your Mac")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(notSill ? Palette.signal : Palette.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .padding(14)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(!notSill && !retryNeedsTap)
             }
         }
@@ -114,7 +125,7 @@ struct CodeScanner: View {
         } else if !notSill {
             notSill = true
             notSillToken += 1
-            AccessibilityNotification.Announcement("That’s not a Sill code.").post()
+            AccessibilityNotification.Announcement("That code isn’t from Ship.").post()
         }
     }
 
@@ -122,7 +133,7 @@ struct CodeScanner: View {
     private struct Frame: View {
         var body: some View {
             GeometryReader { geo in
-                let side = min(geo.size.width, geo.size.height) * 0.62
+                let side = min(geo.size.width, geo.size.height) * 0.56
                 let rect = CGRect(x: (geo.size.width - side) / 2, y: (geo.size.height - side) / 2, width: side, height: side)
                 let arm = side * 0.18
                 Path { p in

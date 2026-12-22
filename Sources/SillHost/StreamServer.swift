@@ -1013,7 +1013,7 @@ final class StreamServer {
     func holdNewSessions(_ hold: Bool) -> Int {
         dispatchPrecondition(condition: .notOnQueue(queue))
         let goodbye = hold ? Goodbye(reason: Goodbye.restarting,
-                                     message: "\(macName) is restarting Sill to install an update. It reconnects in a moment.",
+                                     message: "\(macName) is restarting Ship to install an update. It reconnects in a moment.",
                                      reconnect: true) : nil
         return queue.sync {
             heldGoodbye = goodbye
@@ -1026,7 +1026,7 @@ final class StreamServer {
     @discardableResult
     private func register(_ client: Client) -> Bool {
         if let goodbye = heldGoodbye {
-            print("Held \(client.connection.endpoint): Sill is restarting to install an update.")
+            print("Held \(client.connection.endpoint): Ship is restarting to install an update.")
             Self.closeWithGoodbye(goodbye, on: client.connection, queue: queue)
             return false
         }
@@ -1094,6 +1094,12 @@ final class StreamServer {
     /// handed to the network, or 0.25 s. Thread-safe.
     func closeSessions(_ reason: String, matching: @escaping @Sendable (ClientRoute) -> Bool,
                        line: (@Sendable (String, String) -> String)? = nil, done: (@Sendable (Int) -> Void)? = nil) {
+        closeSessions(Goodbye(reason: reason), matching: matching, line: line, done: done)
+    }
+
+    /// The same with a whole goodbye: one that carries words of the Mac's own (Goodbye.disconnected).
+    func closeSessions(_ why: Goodbye, matching: @escaping @Sendable (ClientRoute) -> Bool,
+                       line: (@Sendable (String, String) -> String)? = nil, done: (@Sendable (Int) -> Void)? = nil) {
         queue.async { [self] in
             let list = clients.values.filter { matching($0.route) }
             for client in list {
@@ -1101,7 +1107,7 @@ final class StreamServer {
                 client.endedByMac = .cutOff
                 onClientRevoked?(client.connection)
                 if let line { print(line(client.route.pairedName ?? client.device ?? "a device", "\(client.connection.endpoint)")) }
-                goodbye(Goodbye(reason: reason), to: client.connection)
+                goodbye(why, to: client.connection)
             }
             done?(list.count)
         }

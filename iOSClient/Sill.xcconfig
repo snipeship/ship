@@ -1,0 +1,3 @@
+// The one build setting that is not in the project: Tailscale's library, when Scripts/build-tailscale.sh has made it. The "?" lets the file be missing, and then
+// the app builds as it always did: `canImport(CShipTailscale)` is false, nothing is linked, and Ship offers no Tailscale connection of its own.
+#include? "../Tailscale/build/Tailscale.xcconfig"

@@ -185,14 +185,14 @@ check(C.columns(forWidth: 339, accessibleText: false) == 1 && C.columns(forWidth
 func pixels(_ w: CGFloat, _ h: CGFloat) -> String {
     C.previewPixels(video: CGSize(width: w, height: h)).map { "\($0.width)x\($0.height)" } ?? "nil"
 }
-check(pixels(3024, 1964) == "640x415", "a Retina Desktop's keyframe makes a 640×415 picture (415.66 rounded down)")
-check(pixels(1920, 1080) == "640x360" && pixels(6016, 3384) == "640x360", "16:9 at any size: 640×360")
-check(pixels(1512, 982) == "640x415", "a Standard Desktop's: 640×415")
-check(pixels(640, 400) == "640x400" && pixels(641, 401) == "640x400", "640 wide is kept; 641×401 is 640×400")
-check(pixels(500, 300) == "500x300" && pixels(1, 1) == "1x1", "a video narrower than 640 pixels keeps its own size")
-check(pixels(1080, 1920) == "640x1137", "a display turned upright: 640 wide, as tall as its shape makes it")
-check(pixels(7680, 1) == "640x1", "a picture is at least a pixel tall")
-check(C.previewPoints * C.previewScale == 640, "320 pt at 2x")
+check(pixels(3024, 1964) == "1280x831", "a Retina Desktop's keyframe makes a 1280×831 picture (831.32 rounded down)")
+check(pixels(1920, 1080) == "1280x720" && pixels(6016, 3384) == "1280x720", "16:9 at any size: 1280×720")
+check(pixels(1512, 982) == "1280x831", "a Standard Desktop's: 1280×831")
+check(pixels(1280, 800) == "1280x800" && pixels(1281, 801) == "1280x800", "1280 wide is kept; 1281×801 is 1280×800")
+check(pixels(500, 300) == "500x300" && pixels(1, 1) == "1x1", "a video narrower than 1280 pixels keeps its own size")
+check(pixels(1440, 2560) == "1280x2275", "a display turned upright: 1280 wide, as tall as its shape makes it")
+check(pixels(7680, 1) == "1280x1", "a picture is at least a pixel tall")
+check(C.previewPoints * C.previewScale == 1280, "640 pt at 2x")
 check(pixels(0, 100) == "nil" && pixels(100, 0) == "nil" && pixels(-5, 10) == "nil" && pixels(0.5, 10) == "nil"
       && pixels(.infinity, 10) == "nil" && pixels(10, .nan) == "nil", "no video, no picture")
 

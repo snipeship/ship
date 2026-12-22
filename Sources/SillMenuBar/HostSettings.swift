@@ -23,25 +23,26 @@ import SillHostCore
 ///
 /// Only the Mac can change Remote Access and its port. Pairing is always required.
 ///
-/// Away from home (docs/remote-bundle-plan.md §5): the away quality is saved under its own keys,
-/// `awayBitrate` and `awayCaptureScale`, never over `bitrate` and `captureScale`; a device away sets
-/// it, and so does Settings › Streaming's "Away from home" section. Until the first change the keys do
-/// not exist (`defaults read … awayBitrate` says so), which is how Low · Standard reads.
+/// Quality and Resolution (`HostConfig.quality`, `resolution`) are `bitrate` and `captureScale`, for
+/// every connection. `awayBitrate` and `awayCaptureScale` hold a separate away value a person or a
+/// device chose before Ship had one setting: a key that is there is honoured, one that is not means no
+/// separate value (Balanced · Retina is then what streams), and a pick in the menu or in Settings
+/// removes it. Nothing is written for either at launch.
 ///
 /// The pairing window setting is also outside HostConfig
-/// (Settings › Devices, issue #108): only the pairing window reads it, never the host, and it lives
+/// (Settings › Privacy, issue #108): only the pairing window reads it, never the host, and it lives
 /// here rather than beside Require pairing because it lets no device in (PairingWindowSharing).
 @MainActor @Observable
 final class HostSettings {
     enum Key {
         static let maxFPS = "maxFPS", captureScale = "captureScale", bitrate = "bitrate"
-        static let awayBitrate = "awayBitrate", awayCaptureScale = "awayCaptureScale"
         static let prioritizeSpeed = "prioritizeSpeed", virtualDisplay = "virtualDisplay"
         static let remoteAccess = "remoteAccess", remotePort = "remotePort"
         static let remoteDevicesSeen = "remoteDevicesSeen"
         static let settingsTab = "settingsTab", permissionsOnboardingDismissed = "permissionsOnboardingDismissed"
         static let askedScreenRecording = "askedScreenRecording", askedAccessibility = "askedAccessibility"
         static let logShowsStats = "logShowsStats"
+        static let welcomeSeen = "welcomeSeen"
         static let shareClipboard = "shareClipboard"
         static let shareClipboardImages = "shareClipboardImages"
         static let sendAudio = "sendAudio"
@@ -85,6 +86,8 @@ final class HostSettings {
     /// The user closed the onboarding Settings window while a permission was still missing: later
     /// launches (a login item, say) only mark the status item. Cleared once both are allowed.
     var permissionsOnboardingDismissed: Bool { didSet { defaults.set(permissionsOnboardingDismissed, forKey: Key.permissionsOnboardingDismissed) } }
+    /// The welcome window was closed: it opens by itself only once (WelcomeRule).
+    var welcomeSeen: Bool { didSet { defaults.set(welcomeSeen, forKey: Key.welcomeSeen) } }
     /// The system's permission alerts appear once per app; after that, Allow… opens System Settings.
     var askedScreenRecording: Bool { didSet { defaults.set(askedScreenRecording, forKey: Key.askedScreenRecording) } }
     var askedAccessibility: Bool { didSet { defaults.set(askedAccessibility, forKey: Key.askedAccessibility) } }
@@ -92,7 +95,7 @@ final class HostSettings {
     var logShowsStats: Bool { didSet { defaults.set(logShowsStats, forKey: Key.logShowsStats) } }
 
     /// The devices this Mac knows, as the Virtual Desktop's budget counts them (part B: VirtualDesktopBudget.Device, each
-    /// device that connected and said its screen, by its name, the newest kept), for Settings › Displays' Custom…: what may
+    /// device that connected and said its screen, by its name, the newest kept), for Settings › Streaming's Custom…: what may
     /// be typed (the largest budget among them, VirtualDesktopBudget.ceiling) and which get a size as it is and which
     /// scaled. Saved as JSON under `virtualDesktopDevices`; empty on a Mac that has seen none (the largest current iPad's
     /// budget is then the ceiling). Forgotten with Sill's settings.
@@ -113,7 +116,7 @@ final class HostSettings {
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Key.virtualDesktopDevices) }
     }
 
-    /// "Show the pairing window to screen sharing" (Settings › Devices; issue #108): Screen Sharing,
+    /// "Show the pairing window to screen sharing" (Settings › Privacy; issue #108): Screen Sharing,
     /// Apple Remote Desktop and VNC apps show the pairing window, its QR code and its code, so a Mac
     /// used through them can pair (PairingWindowSharing). Off by default; a window already open
     /// follows a change at once (the app delegate's hook). `-showPairingWindowToScreenSharing 1`
@@ -128,7 +131,7 @@ final class HostSettings {
     }
     @ObservationIgnored var onPairingWindowSharingChange: (@MainActor () -> Void)?
 
-    /// Under Darken this Mac's screen (Settings › Devices; docs/privacy-mode-plan.md, part 2): only while a device is
+    /// Under Darken this Mac's screen (Settings › Privacy; docs/privacy-mode-plan.md, part 2): only while a device is
     /// away from home (on by default) or whenever one is connected. Kept while darkening is off, so turning it on again
     /// keeps the choice; while it is on, a change is the host's at once (`config.darkenScreen`, DarkenPolicy.scope).
     var darkenOnlyAway: Bool {
@@ -157,15 +160,13 @@ final class HostSettings {
                                               settled: defaults.bool(forKey: Key.sendAudioSettled),
                                               lastReleaseSeen: defaults.string(forKey: "updateLatestTag")) {
             defaults.set(v, forKey: Key.sendAudio)
-            print("Send Audio: off, as before the update; turn it on in the menu to hear the Mac on your devices.")
+            print("Send Audio: off, as before the update; turn it on in Settings › Streaming to hear the Mac on your devices.")
         }
         defaults.set(true, forKey: Key.sendAudioSettled)
         defaults.register(defaults: [
             Key.maxFPS: base.maxFPS,
             Key.captureScale: Double(base.captureScale),
             Key.bitrate: base.bitrate,
-            Key.awayBitrate: base.awayBitrate,
-            Key.awayCaptureScale: Double(base.awayCaptureScale),
             Key.prioritizeSpeed: base.prioritizeSpeed,
             // On, unlike the CLI (Noah, 2026-10-27): an install that never set the key streams a picked
             // window from the virtual display; one whose user or device turned it off keeps it off.
@@ -201,7 +202,7 @@ final class HostSettings {
             Key.darkenOnlyAway: true,
             Key.darkenKeysLock: base.darkenKeysLock,
             // On, like the CLI (Noah on #61: a Mac with no screen gets a display of its own); a saved key wins, so a
-            // Mac whose user turned it off in Settings › Virtual Display (#380's stops, a #333 monitor) keeps it off.
+            // Mac whose user turned it off in Settings › Streaming (#380's stops, a #333 monitor) keeps it off.
             Key.headlessDisplay: base.headlessDisplay,
             // Off, like the CLI (Noah, 2026-11-11: the Virtual Desktop off by default); a saved key wins.
             Key.virtualDesktop: base.virtualDesktop,
@@ -235,8 +236,8 @@ final class HostSettings {
         config = HostConfig(maxFPS: defaults.integer(forKey: Key.maxFPS),
                             captureScale: CGFloat(defaults.double(forKey: Key.captureScale)),
                             bitrate: defaults.integer(forKey: Key.bitrate),
-                            awayBitrate: defaults.integer(forKey: Key.awayBitrate),
-                            awayCaptureScale: CGFloat(defaults.double(forKey: Key.awayCaptureScale)),
+                            awayBitrate: SavedAway.bitrate(in: defaults),
+                            awayCaptureScale: SavedAway.captureScale(in: defaults).map { CGFloat($0) },
                             prioritizeSpeed: defaults.bool(forKey: Key.prioritizeSpeed),
                             virtualDisplay: defaults.bool(forKey: Key.virtualDisplay),
                             directWireless: false,
@@ -275,8 +276,9 @@ final class HostSettings {
                             lockWait: HostConfig.LockWait(rawValue: defaults.integer(forKey: Key.lockWait)) ?? base.lockWait).validated()
         darkenOnlyAway = defaults.bool(forKey: Key.darkenOnlyAway)
         showPairingWindowToScreenSharing = defaults.bool(forKey: Key.showPairingWindowToScreenSharing)
-        settingsTab = defaults.string(forKey: Key.settingsTab).flatMap(SettingsTab.init(rawValue:)) ?? .general
+        settingsTab = defaults.string(forKey: Key.settingsTab).flatMap(SettingsTab.init(saved:)) ?? .general
         permissionsOnboardingDismissed = defaults.bool(forKey: Key.permissionsOnboardingDismissed)
+        welcomeSeen = defaults.bool(forKey: Key.welcomeSeen)
         askedScreenRecording = defaults.bool(forKey: Key.askedScreenRecording)
         askedAccessibility = defaults.bool(forKey: Key.askedAccessibility)
         logShowsStats = defaults.bool(forKey: Key.logShowsStats)
@@ -291,8 +293,8 @@ final class HostSettings {
         if config.maxFPS != old.maxFPS { defaults.set(config.maxFPS, forKey: Key.maxFPS) }
         if config.captureScale != old.captureScale { defaults.set(Double(config.captureScale), forKey: Key.captureScale) }
         if config.bitrate != old.bitrate { defaults.set(config.bitrate, forKey: Key.bitrate) }
-        if config.awayBitrate != old.awayBitrate { defaults.set(config.awayBitrate, forKey: Key.awayBitrate) }
-        if config.awayCaptureScale != old.awayCaptureScale { defaults.set(Double(config.awayCaptureScale), forKey: Key.awayCaptureScale) }
+        if config.awayBitrate != old.awayBitrate { SavedAway.save(bitrate: config.awayBitrate, in: defaults) }
+        if config.awayCaptureScale != old.awayCaptureScale { SavedAway.save(captureScale: config.awayCaptureScale.map { Double($0) }, in: defaults) }
         if config.prioritizeSpeed != old.prioritizeSpeed { defaults.set(config.prioritizeSpeed, forKey: Key.prioritizeSpeed) }
         if config.virtualDisplay != old.virtualDisplay { defaults.set(config.virtualDisplay, forKey: Key.virtualDisplay) }
         if config.remoteAccess != old.remoteAccess { defaults.set(config.remoteAccess, forKey: Key.remoteAccess) }

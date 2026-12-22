@@ -1,0 +1,5 @@
+module CShipTailscale {
+  header "ship_tailscale_save.h"
+  header "libshiptailscale.h"
+  export *
+}

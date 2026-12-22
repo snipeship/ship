@@ -2,9 +2,34 @@
 
 The commands, test hooks and harness arguments: CLAUDE.md's "Build and run" until 2026-11-18,
 moved here word for word. Below, "Current step" means a step file (CLAUDE.md, "Steps").
+Since 2026-12-21 `Scripts/make-app.sh` makes `.build/Ship.app`, and its `--install` replaces an installed Sill.app;
+every other name below is as it was.
+
+Ship's own (docs/LAYOUT.md, "Ship's own files"):
+
+```
+Scripts/build-tailscale.sh              # Tailscale's library for the iPhone, from the version in Tailscale/go.mod (Go 1.27.4 or later; the first run downloads the pinned modules); git-ignored, and the app builds without it
+Tailscale/test.sh                       # its tests: two nodes, a control server and a relay on 127.0.0.1; no login, no real tailnet
+Scripts/add-ios-file.py New.swift       # a new file of iOSClient/ into the Xcode project; one already there is left alone
+Scripts/app-icon-previews.sh [--looks DIR]   # Settings' pictures of every icon in Packaging/; with --looks, all twelve looks of each at 1024 px
+```
+
+Its harness arguments (DEBUG builds; the rest are under "Debug harness" below):
+- `-SillSeaTime dawn|day|dusk|night`: the sea's time of day, in place of the clock's.
+- `-SillTailnet off|starting|signin|again|approval|connected|relayed|failed`: a stand-in for Ship's own Tailscale
+  connection, two Macs listed once it is connected. Nothing is contacted.
+- `-SillSplash 1`: the launch splash in the harness, which leaves it out otherwise; `0` leaves it out of the normal app.
+- `-SillLayout 669x951 -SillHinge half`: the laptop pose, whose lower half is the laptop deck. `-SillDeckTap "cmd,shift"` taps
+  keys, `-SillDeckPress "A,lshift"` draws them held (`LaptopDeckDebug.swift`), `-Sill.laptopDeckLargeTrackpad YES` shows
+  the large trackpad.
+- `-SillPictureWaiting now|slow`: the cover over the picture before the first frame, and after 6 s without one.
+
+Never sign in to Tailscale from a test, and never use this Mac's own Tailscale for one.
 
 ```
 swift build -c release
+Scripts/build-tailscale.sh                  # Tailscale's library for the iPhone app (needs Go; ~2 min); the app builds without it too. --clean takes it away
+Tailscale/test.sh [-run Name]               # its end-to-end tests: a control server, a relay and two nodes on 127.0.0.1, never a real tailnet (~1 min)
 swift run -c release SillHost              # nothing streams until the iOS app picks a window
 swift run -c release SillHost Safari       # optional: preselect a matching window
 swift run -c release SillHost --synthetic  # Desktop streams a test pattern; no Screen Recording needed
@@ -53,12 +78,13 @@ SILL_TEST_LOOPBACK=1 SILL_TEST_HOTKEYS='108=off,173=off' .build/release/SillHost
 swift run -c release SillHost --no-clipboard  # share nothing of the clipboard with devices (on by default, as in Sill.app)
 swift run -c release SillHost --no-clipboard-images   # the clipboard's text alone: the lists say clipboard 1, no image read, sent or taken (images on by default, as Sill.app's Include images)
 swift run -c release SillHost --pairing --no-files   # take no files from devices (on by default with an identity; docs/files-plan.md)
+SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_NO_SCREEN=1 SILL_TEST_DISCONNECT=6 .build/release/SillHost --synthetic   # TEST ONLY: Disconnect 6 s in, as the menu's click does it: every device gets kind 22 "disconnected" with its words and reconnect false (sillclient.py prints it), and one that connects later is served
 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_NO_SCREEN=1 SILL_TEST_FILES_DIR=$T/files SILL_TEST_FILES_LOG=1 SILL_TEST_FILES_PICK=$T/a.pdf SILL_TEST_FILES_OFFER="2 $T/b.mov" .build/release/SillHost --synthetic --pairing   # TEST ONLY: files on a test host (its own folder, never ~/Downloads; each decision logged, sizes never names; SILL_TEST_FILES_FREE=<bytes> the free space read); a device's pick answered with a.pdf, no Open panel (the list says files 2); b.mov offered 2 s after a device whose hello takes files connects, as Sill's menu would. python3 Scripts/files-check/live.py OUT all runs the gates H3 to H6 against such hosts
 swift run -c release SillHost --off-console-view   # show this account while another user is on the screen (off by default, as in Sill.app's Settings › Devices): docs/off-console-plan.md
 swift run -c release SillHost --virtual-display --no-headless-display   # no display of Sill's own when this Mac has no working screen (on by default, as in Sill.app's Settings › Virtual Display; PR #200)
-swift run -c release SillHost --virtual-desktop[=device|main|WxH@S[:HZ]]   # the Virtual Desktop for this run (off by default, as in Sill.app's Settings › Displays): the Desktop's last stop, by default the device's size and rate, else the main display's mode, a size of Sill for Mac's list (1920x1080@2…) or one of your own in points at 1x or 2x (2752x2064@2: 5504 × 4128 pixels, Retina), and :24 to :120; a size over the largest current iPad's budget (5504 × 4128 at 120 Hz, or as many pixels a second) exits 2 with its sentence; the AppKit loop as --virtual-display; it makes a display: never while Noah streams, never by an agent on this Mac
-swift run -c release SillHost --virtual-desktop --virtual-desktop-wait=30   # the Virtual Desktop stays 30 s once no device shows it, for this run (5 s by default, as in Sill.app's Settings › Displays, Keep it after no device shows it; 2026-11-29): "Virtual Desktop: no device has shown it for 30 s; removed it."; a value it doesn't know is ignored with one line; a test host's SILL_TEST_VD_GRACE still wins
-swift run -c release SillHost --virtual-desktop --no-virtual-desktop-apps   # an app picked from a device's Apps list while it shows the Virtual Desktop is picked as before for this run (Open Apps on the Virtual Desktop is on by default, as in Sill.app's Settings › Displays: such an app opens there and the devices stay on it; a paired device's Settings turns it off and on; 2026-11-29)
+swift run -c release SillHost --virtual-desktop[=device|main|WxH@S[:HZ]]   # the Virtual Desktop for this run (off by default, as in Sill.app's Settings › Streaming): the Desktop's last stop, by default the device's size and rate, else the main display's mode, a size of Sill for Mac's list (1920x1080@2…) or one of your own in points at 1x or 2x (2752x2064@2: 5504 × 4128 pixels, Retina), and :24 to :120; a size over the largest current iPad's budget (5504 × 4128 at 120 Hz, or as many pixels a second) exits 2 with its sentence; the AppKit loop as --virtual-display; it makes a display: never while Noah streams, never by an agent on this Mac
+swift run -c release SillHost --virtual-desktop --virtual-desktop-wait=30   # the Virtual Desktop stays 30 s once no device shows it, for this run (5 s by default, as in Sill.app's Settings › Streaming, Keep it after no device shows it; 2026-11-29): "Virtual Desktop: no device has shown it for 30 s; removed it."; a value it doesn't know is ignored with one line; a test host's SILL_TEST_VD_GRACE still wins
+swift run -c release SillHost --virtual-desktop --no-virtual-desktop-apps   # an app picked from a device's Apps list while it shows the Virtual Desktop is picked as before for this run (Open Apps on the Virtual Desktop is on by default, as in Sill.app's Settings › Streaming: such an app opens there and the devices stay on it; a paired device's Settings turns it off and on; 2026-11-29)
 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_NO_SCREEN=1 SILL_TEST_PRIVACY_GRACE=5 .build/release/SillHost --synthetic --lock-after-session   # TEST ONLY dry run of Lock this Mac when the last device leaves (=away, =nosleep, =away,nosleep for its two switches): "would lock", nothing locked; only Sill.app itself ever locks (SILL_TEST_PRIVACY_DISPLAYS, SILL_TEST_PRIVACY_NO_SYMBOL; Scripts/privacy-check/live.py)
 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_NO_SCREEN=1 .build/release/SillHost --synthetic --lock-after-session --lock-wait=5   # TEST ONLY dry run with Wait before locking at 5 s (30 s by default, as in Sill.app's Settings › Devices; 2026-12-08): "locks in 5 s" after a device that left, "the last device’s connection dropped; this Mac locks in 30 s" after a drop; a value it doesn't know is ignored with one line; a test host's SILL_TEST_PRIVACY_GRACE replaces both waits
 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_PASTEBOARD=me.saffer.sill.test.x SILL_TEST_CLIPBOARD_LOG=1 .build/release/SillHost --synthetic   # the clipboard on a pasteboard of its own (never this Mac's), each decision printed with sizes
@@ -94,9 +120,9 @@ SILL_TEST_ENCODER=widest=4096,fps=31 SILL_TEST_VIRTUAL_DESKTOP=1 SILL_TEST_DISPL
 SILL_TEST_VD_STEPS=switch-refused[,stuck][,late][,short-1x] SILL_TEST_VIRTUAL_DESKTOP=1 SILL_TEST_DISPLAYS='…' SILL_TEST_NO_SCREEN=1 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 .build/release/SillHost --synthetic --virtual-desktop   # TEST ONLY: the said display's steps fail: every switch refused (complete 1001, as P2b's), once refused no applySettings: lands any more, or none lands at all, or (short-1x) nothing is kept at 2x with a shorter side under 744 points in place of the 540 that probes P3 and P4 measured (a Mac where macOS draws its line elsewhere: every iPhone's size then falls back to the size that works; a size not kept comes up as P3 and P4 saw one, made at its pixels or points at 1x, in place at its pixels at 1x with its 2x mode never listed); ignored, with a line, without SILL_TEST_VIRTUAL_DESKTOP
 SILL_TEST_VD_APPS='Notes:closed:1100x700@200,150:1.5;Mail:open:1600x1000@40,60;Pages:closed:never;Keynote:open:1280x800@100,100:refuses;Numbers:open:1512x982@0,0:full;wait=3' SILL_TEST_VIRTUAL_DESKTOP=1 SILL_TEST_DISPLAYS='…' SILL_TEST_NO_SCREEN=1 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 .build/release/SillHost --synthetic --virtual-desktop   # TEST ONLY: Open Apps on the Virtual Desktop's said apps (VirtualDesktopApps.TestApps: bundle IDs me.saffer.sill.test.<name>, which no app has): a launch (sillclient.py --raw7) runs the rules for real against said windows, one not running whose first window appears AFTER s later, one that never shows one, one open, refusing its moves or in full screen, and the wait (1 to 120 s, in place of 30); every line ends "(TEST ONLY: said; …)"; nothing is opened, moved, picked or activated; ignored, with a line, without SILL_TEST_VIRTUAL_DESKTOP
 SILL_TEST_LOOPBACK=1 SILL_TEST_SOFTWARE_ENCODER=1 SILL_TEST_NO_ROUTER=1 SILL_TEST_ORIGIN=vpn SILL_TEST_PATTERN=noise .build/release/SillHost --synthetic --remote   # an away session whose stream follows its quality
-Scripts/make-app.sh                     # .build/Sill.app, signed with the Apple Development identity (~2 s unchanged)
-Scripts/make-app.sh --install --open    # Noah: replace /Applications/Sill.app (a running one quits first), launch it
-SILL_UNIVERSAL=1 Scripts/make-app.sh    # .build/Sill.app for Apple silicon and Intel (arm64 and x86_64), as releases are since 0.6.0 (#62): twice the build time
+Scripts/make-app.sh                     # .build/Ship.app, signed with the Apple Development identity (~2 s unchanged)
+Scripts/make-app.sh --install --open    # a person: replace /Applications/Ship.app (a running Ship or Sill quits first; an installed Sill.app goes), launch it
+SILL_UNIVERSAL=1 Scripts/make-app.sh    # .build/Ship.app for Apple silicon and Intel (arm64 and x86_64), as releases are since 0.6.0 (#62): twice the build time
 SILL_SIGN_IDENTITY='Developer ID Application: … (9B2KKVM937)' Scripts/make-app.sh --release   # M6
 SILL_SIGN_IDENTITY='Developer ID Application: … (9B2KKVM937)' SILL_NOTARY_PROFILE=sill-notary Scripts/release.sh [--dry-run]   # M6: the notarized download (docs/release-checklist.md)
 Scripts/release-ios.sh                  # the iOS app for App Store Connect: archive, export .build/ios/export/Sill.ipa, check it; uploads nothing
@@ -135,8 +161,10 @@ menu click; the CLI keeps a device's change until SillHost quits. Test arguments
 defaults domain `SillMenuBar`; delete it after): `--synthetic` (test pattern,
 off Bonjour; the port is in the "Status: Test Pattern Mode" line),
 `-SillLogFile <path>`, `-SillSetAfter '<s> key=value[,key=value][; <s> …]'`,
-`-SillQuitAfter <s>`, `-SillRenderPreviews <dir>` (panes, cards, glyphs,
-menu.txt; no permission needed), and for the Settings window's height
+(`quality=<bits>` and `resolution=1|2` as the menu picks them, for every connection; `awayBitrate=` and
+`awayCaptureScale=` a separate away value, or `none`),
+`-SillQuitAfter <s>`, `-SillRenderPreviews <dir>` (panes, the welcome and pairing windows, glyphs,
+menu.txt; no permission needed, and the settings are fresh ones in memory: nothing saved is read or written), and for the Settings window's height
 `-SillSettingsAfter '<s> <tab>|close|report|end|height=<points>[; …]'` (opens it,
 then prints its frame, the pane's whole height and how much shows),
 `-SillTestScreenHeight <points>` and `-SillSettingsShot <dir>`
@@ -337,7 +365,7 @@ real app's menus are read only with `--menu-selftest=TextEdit`, never a bare
 `--menu-selftest` (the frontmost app); the plan's §10 has the gates.
 The bare app takes `-remoteAccess 1 -remotePort P`, `-SillSetAfter '3
 remotePort=P2'`, `-SillPairAfter <s>` and `-SillUnpairAfter <s>`; its
-`-SillRenderPreviews` adds the Remote Access pane's states and the pairing
+`-SillRenderPreviews` draws the Devices pane's states and the pairing
 window's. A session through a shaped link: `python3 Scripts/sillrelay.py
 --listen 0 --to 127.0.0.1:P --delay-ms 150 --rate-mbps 2`, then
 `sillclient.py RELAYPORT 90 desktop --tls --identity=$T/a --stats` after
@@ -425,7 +453,10 @@ state; `methods` has a row ending in each word, none, and long names; `update` a
 Mac's refusal with "Update Sill in the App Store" when `-SillAppStoreURL
 https://apps.apple.com/app/id000000000` gives it an address, `notice` a goodbye
 reason the device does not know; the mock never browses) and remote access's `remote|addmac|addcode|addcodeerror|
-pairing|remotedial|remotefail|camera|externalpair` (`-SillRemoteFailure
+pairing|remotedial|remotefail|camera|externalpair`, and the home screen's and the setup's `mac|macs|opening|
+unreachable|nopicture|welcome|useapp|tailscale|choose|homesettings` (with `-SillTailnet off|starting|signin|again|
+approval|connected|relayed|failed`, `-SillTailscaleApp 1`, `-SillSeaTime dawn|day|dusk|night`, and `-SillSplash 1`
+for the launch's porthole, which the harness leaves out otherwise) (`-SillRemoteFailure
 vpnoff|timeout|timeoutip|refused|dns|wrongmac|revoked|notsill|gaveup|quit|removed|
 remoteoff` picks remotefail's words), the settings cases `remote|remoteinternet|
 remoteslow|remotepair|remoteoff|noremote`, `-SillSettingsEnd 1` (Settings'
@@ -441,7 +472,7 @@ iPad's Pencil Pressure and Tilt row, off unless `-Sill.pencilPressure 1` turns i
 normal app too, and then the three under it, `-Sill.pencilIgnoreFingers 0`, `-Sill.pencilSmoothing 1`
 and `-Sill.pencilBrushOutline 1` setting them; `appicon` to the
 App Icon group over the version, docs/app-icons-plan.md), `-SillAppIcon <choice>|<name>` (that
-group's stand-in for iOS's alternate icon name: a choice's raw value, `original`, `community`, `community2`,
+group's stand-in for iOS's alternate icon name: a choice's raw value, `original` (Porthole), `classic`, `community`, `community2`,
 `windowsill`, `ipadDesktop`, `laptopFold`, `glassPhone`, `retroBlue`, `retroSunshine`, `houseplant` or
 `pointAndTouch`, or an unknown name; a tap moves the stand-in alone),
 `-SillAppIconFailed 1` (its line for a change iOS refused), `-SillAppIconSet <choice>` (a tap's
@@ -534,7 +565,11 @@ tries the home rows first, which `-SillTapRow` and `-SillHomeLink` below reach),
 `'[]'` empties), `-SillRemoteRoute vpn|internet` (a loopback session counts as
 that route), `-SillHelloVersion <v>` (the version the hello gives, against a
 host's floor), `-SillScreenFPS 120` (a 120 Hz screen) and `-SillDeviceKeySE 1`
-(a Secure Enclave device key, R0-a); for pairing at home (the normal app and
+(a Secure Enclave device key, R0-a); `-SillTailnet off|starting|signin|again|approval|connected|relayed|failed`
+(DEBUG: a stand-in for Ship's own Tailscale connection, with sample Macs and no library behind it, which also
+makes `TailnetNode.isAvailable` true; without it a build that has no library offers none). A launch with one of
+the dialing arguments, `-SillLayout` or `-SillTailnet` does not go to the last Mac by itself (LaunchConnect);
+for pairing at home (the normal app and
 `-SillLive 1`), `-SillServiceType _silltest._tcp` (the browsers look for the
 test type, so a test host registered with SILL_TEST_SERVICE_TYPE is a real
 row with its TXT record and no real Mac is; only the Debug build's

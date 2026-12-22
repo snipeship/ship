@@ -412,7 +412,7 @@ final class FileHub: @unchecked Sendable {
 
     /// The destination as the log names it: "Downloads/Sill" for the default, else the folder's own name.
     private func logFolder(_ s: FileStore) -> String {
-        s.destination == FileStore.defaultDestination.standardizedFileURL ? "Downloads/Sill" : s.destination.lastPathComponent
+        s.destination == FileStore.defaultDestination.standardizedFileURL ? "Downloads/Ship" : s.destination.lastPathComponent
     }
 
     private func fail(_ i: Incoming, id: ObjectIdentifier, _ error: Error, now: Double) {

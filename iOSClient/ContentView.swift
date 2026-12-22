@@ -32,13 +32,15 @@ struct ContentView: View {
 
     private var app: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Palette.deep.ignoresSafeArea()
             if client.connected {
                 StreamScreen(client: client)
             } else {
                 ConnectScreen(client: client)
             }
         }
+        // A cold launch's first second (LaunchSplash): a cover alone, everything runs beneath it.
+        .modifier(LaunchSplashCover(ontoStream: client.connected))
         .preferredColorScheme(.dark)
         // Tells MacMenuHub which window shows this session: the iPad's menu bar shows its menus while
         // it is the app's one window.
@@ -512,7 +514,15 @@ struct ContentView: View {
 ///   name and its Remote row, showing its one picture (ConnectionList.tileMac), two more saved Macs with
 ///   a picture each, and two with the placeholder, the Office iMac (not saved) and the Mac mini (2) (no
 ///   picture kept); the mock's groups unless `-Sill.macGroups` gives others, and its pictures 208×132
-///   unless `-SillVideoSize WxH` gives them that shape, 320 pt wide as a session's end keeps them).
+///   unless `-SillVideoSize WxH` gives them that shape, 320 pt wide as a session's end keeps them);
+///   or the home screen's and the setup's: `mac` (one saved Mac with its picture), `macs` (three: the
+///   first large), `opening` ("Opening through Tailscale…" with Cancel), `unreachable` (why it did not open),
+///   `nopicture` (never opened), `welcome` (no Mac yet: the first run, following `-SillTailnet`'s state),
+///   `useapp` (Use the Tailscale app instead), `tailscale` (Tailscale's screen over a home with a Mac),
+///   `choose` (Choose your Mac) or `homesettings` (Settings before a Mac is on screen).
+///   `-SillTailnet off|starting|signin|again|approval|connected|relayed|failed` gives them a tailnet,
+///   `-SillTailscaleApp 1` the Tailscale app's tunnel, `-SillSeaTime dawn|day|dusk|night` the sea's hour,
+///   and `-SillSplash 1` the launch's porthole over them (LaunchSplash; never in the harness without it).
 ///   Ignored with `-SillLive 1`. The
 ///   mock never browses; Search Nearby and a row's tap only change what it shows (see
 ///   `MockCatalog.ConnectCase`).
@@ -566,12 +576,12 @@ struct ContentView: View {
 ///   with nothing stored, the arrangement is tiles, the default since 2026-10-27
 ///   (ConnectionList.defaultStyle); `-Sill.connectionStyle list` shows the list as main did by default.
 ///   `-Sill.macGroups` writes nothing back (`'{}'` empties). A launch argument outranks what the app
-///   saves, so under `-Sill.connectionStyle` the switch beside the title changes nothing until the next
+///   saves, so under `-Sill.connectionStyle` Settings' Show Macs As changes nothing until the next
 ///   run: to try the switch, write the default instead (with Sill not running, `plutil -replace
 ///   Sill.connectionStyle -string list "$(xcrun simctl get_app_container <udid> me.saffer.sill
 ///   data)/Library/Preferences/me.saffer.sill.plist"`; a `simctl spawn … defaults write` never reaches
 ///   the app), or let `-SillStyleToggleAt <s>[,<s>…]` toggle it at
-///   those seconds after the connect screen shows, as the switch does (it stores the choice; the
+///   those seconds after the connect screen shows, as Settings does (it stores the choice; the
 ///   console says "connect: tiles → list at 4.0 s, …", and "connect: tiles (Sill.connectionStyle unset)"
 ///   as each connect screen shows). With tiles, a saved Mac's session that ends keeps its picture in
 ///   Library/Caches/SillPreviews (none is taken while the list shows, which hides the kept ones and keeps
@@ -939,8 +949,10 @@ struct LayoutHarness: View {
             let options = MockCatalog.connectScreenOptions(c)
             ZStack {
                 Color.black
-                ConnectScreen(client: mock, adding: options.adding, typed: options.typed, scannerOverride: options.scanner)
+                ConnectScreen(client: mock, adding: options.adding, typed: options.typed, scannerOverride: options.scanner,
+                              setup: options.setup, settings: options.settings)
             }
+            .modifier(LaunchSplashCover(ontoStream: false))      // -SillSplash 1
         } else {
             StreamScreen(client: mock,
                          drawerOpen: spec.drawerOpen,
@@ -1123,7 +1135,7 @@ enum InputScript {
         guard let endpoint, isLoopback(endpoint) else {
             return "the session was not dialled to a loopback address (-SillConnect 127.0.0.1:PORT)"
         }
-        if let hostVersion { return "the host says it is Sill \(hostVersion), which posts input to this Mac" }
+        if let hostVersion { return "the host says it is Ship \(hostVersion), which posts input to this Mac" }
         return nil
     }
 
@@ -1298,42 +1310,48 @@ enum SettingsScript {
 }
 #endif
 
-/// Before a Mac is picked: the Macs the browsers found and the saved ones they do not list, as
-/// drawer-style rows that end in how each is reachable ("Wired", "Wi-Fi", or "Direct" for one
-/// reached over peer-to-peer Wi-Fi; "Remote" for a saved Mac dialed through its VPN or the internet;
-/// nothing when the device cannot tell), or, at home, in what a tap does first: "Not paired" (the
-/// Mac shows a code), "Wired" for an unpaired Mac on the USB cable (it pairs by itself), "Update
-/// Sill" (its Sill is too old for this build) (docs/home-pairing-plan.md §7.3); when none turns up
-/// on the network, why, with Search Nearby; and Add a Mac… last, which unfolds the pairing card in
-/// the column's place (docs/remote-access-plan.md §7.8, §7.10). When a tap's ask makes the Mac show
-/// its code, the home card unfolds there instead, for that row (§7.5, §7.8). A saved Mac's row has a
-/// menu: Connect or Connect Remotely, and Forget. Along the bottom, a footer says Sill needs its
-/// free Mac app and where to get it, and links support and the privacy policy (App Review
-/// guidelines 1.5, 2.1 and 5.1.1(i)). None of it shows while connected: the stream screen takes
-/// this one's place (`ContentView`).
+/// Everything before a Mac is on screen, over the sea (docs/LAYOUT.md): home with the Mac's card, the first run and
+/// Tailscale's steps (TailscaleScreens), Add a Mac and the card of a Mac that shows its code (AddMacCard), a pairing
+/// link's question, and Ship's own Settings (HomeSettings). HomeLayout says where each part goes: on the iPhone Duo as a
+/// laptop the Mac's picture is on the upright half and everything one touches is on the half on the table; as a book
+/// each has a page; elsewhere they share a column. None of it shows while connected: the stream screen takes this
+/// one's place (`ContentView`).
+///
+/// A tap on Open, a tile or a row opens that Mac, or, for one on this network that is not paired, asks it for its code:
+/// its card then takes the screen. A paired Mac's menu (a long press) has Open, Group, the list or tiles, Remove
+/// Preview Picture and Forget.
 struct ConnectScreen: View {
     @ObservedObject var client: StreamClient
+    @ObservedObject private var node = TailnetNode.shared
     @State private var adding: Bool
+    /// A Mac chosen from the tailnet: Add a Mac for that one, its address known.
+    @State private var chosen: TailnetMac?
     /// The home card's Mac: a tap on its row asked, and the Mac shows its code (`homeAsk`). Kept
     /// through the pairing's end, "Paired with…", while the session after it comes up.
     @State private var homeCard: String?
     @State private var typed: Bool
-    /// A field of the card has the keyboard.
-    @State private var editing = false
+    /// A screen of the setup, asked for: it stays until it is left, whatever the tailnet's state does meanwhile.
+    @State private var setup: Setup?
+    @State private var settings: Bool
+    /// The Mac the last try did not reach, until the next one.
+    @State private var failed: String?
+    /// The Tailscale app's tunnel is up on this device: it carries Ship when Ship's own connection is off.
+    @State private var appOn = false
     /// The DEBUG harness's stand-in for the camera (the simulator has none); nil on a device.
     let scannerOverride: CodeScanner.Mode?
-    @AccessibilityFocusState private var titleFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The Duo's hinge (iOS 27.1): with the fold, where the column goes (ConnectLayout).
+    @Environment(\.scenePhase) private var scenePhase
+    /// The Duo's hinge (iOS 27.1): with the fold, where everything goes (HomeLayout).
     @Environment(\.duoEnvironment) private var duoEnvironment
-    /// Rows or tiles on the connect screen (ConnectionList): what the switch beside the title or a saved
-    /// Mac's menu stored, nil while nothing is, which `ConnectionList.storedStyle` reads as the default
-    /// (tiles). Written only by `toggleStyle`.
+    /// Rows or tiles (ConnectionList): what Settings or a saved Mac's menu stored, nil while nothing is, which
+    /// `ConnectionList.storedStyle` reads as the default (tiles). Written only by `setStyle`.
     @AppStorage(ConnectionList.styleKey) private var styleRaw: String?
     /// The saved Mac whose New Group… alert is up, and the name typed there.
     @State private var newGroupFor: String?
     @State private var newGroupName = ""
+
+    enum Setup: String, Equatable { case welcome, tailscale, app, choose }
 
     private var style: ConnectionList.Style {
         #if DEBUG
@@ -1342,23 +1360,15 @@ struct ConnectScreen: View {
         return ConnectionList.storedStyle(styleRaw)
     }
 
-    init(client: StreamClient, adding: Bool = false, typed: Bool = false, scannerOverride: CodeScanner.Mode? = nil) {
+    init(client: StreamClient, adding: Bool = false, typed: Bool = false, scannerOverride: CodeScanner.Mode? = nil,
+         setup: Setup? = nil, settings: Bool = false) {
         self.client = client
         self.scannerOverride = scannerOverride
         _adding = State(initialValue: adding)
         _homeCard = State(initialValue: client.homeAsk.flatMap { $0.phase == .shown ? $0.name : nil })
         _typed = State(initialValue: typed)
-    }
-
-    /// A card is up in the rows' place: Add a Mac, or the home card.
-    private var carded: Bool { adding || homeCard != nil }
-
-    /// "Pair with Mac mini" over the home card; "Add a Mac" over Add a Mac and an outside link's
-    /// confirmation.
-    private var title: String {
-        if client.pendingLink != nil || adding { return "Add a Mac" }
-        if let mac = homeCard { return DiscoveryPolicy.HomeCopy.cardTitle(mac: mac) }
-        return "Connect to a Mac"
+        _setup = State(initialValue: setup)
+        _settings = State(initialValue: settings)
     }
 
     private var device: String { StreamClient.deviceWord }
@@ -1366,69 +1376,34 @@ struct ConnectScreen: View {
     /// Where the scanner cannot run (the simulator), the card starts on the typed path.
     private var scannerUsable: Bool { scannerOverride != nil || CodeScanner.isSupported }
 
-    /// The least room between the column and the footer.
-    private static let footerGap: CGFloat = 24
+    /// What is on screen, the most pressing first.
+    private enum Page: Equatable { case link, pairing, settings, setup(Setup), home }
+
+    private var page: Page {
+        if client.pendingLink != nil { return .link }
+        if adding || homeCard != nil { return .pairing }
+        if settings { return .settings }
+        if let setup { return .setup(setup) }
+        guard client.macs.isEmpty, client.savedMacs.isEmpty else { return .home }
+        guard TailnetNode.isAvailable else { return .setup(.welcome) }
+        switch HomePolicy.firstRun(node.state) {
+        case .welcome: return .setup(.welcome)
+        case .tailscale: return .setup(.tailscale)
+        case .choose: return .setup(.choose)
+        }
+    }
+
+    /// No Mac yet: the setup is the home screen.
+    private var firstRun: Bool { client.macs.isEmpty && client.savedMacs.isEmpty }
 
     var body: some View {
         GeometryReader { geo in
-            let posture = DuoPosture.read(geo, duoEnvironment)
-            let layout = ConnectLayout(size: geo.size, fold: posture.info(in: geo.size))
-            // A field has the keyboard: the column goes to the top (the half-folded Duo's is already
-            // in the top half), so Pair stays above the keyboard. The screen ignores the keyboard's
-            // safe area below, so nothing else moves (the footer stays under the keyboard).
-            let toTop = editing && !layout.topHalf
-            // The column where it sat before there was a footer, and the footer along the bottom:
-            // the footer never moves the title. Only a column that would come within the gap of the
-            // footer rises to keep it; one too tall for that even at the top (many Macs on a phone
-            // held sideways) scrolls above the footer, which stays in reach, as the Settings panel
-            // keeps its header and foot. One scroll view whatever the fit, so a fit that changes
-            // (the card's words folding while a field has the keyboard, a row more) never builds
-            // the column anew: the card keeps its fields and its camera.
-            VStack(spacing: 0) {
-                ScrollView(.vertical) {
-                    ColumnOverFooter(
-                        // The Duo half-folded: centred above the fold, at most 500 pt tall, so nothing
-                        // crosses it and the keyboard has the lower half (the footer stays along the
-                        // bottom, under the keyboard while it is up); where the device reports the
-                        // fold (iOS 27.1) the room above it is the scroll view's, so a long list
-                        // scrolls there rather than run onto it. Elsewhere centred in the whole
-                        // height, as before.
-                        centreHeight: layout.topRoom.map { min($0, 500) } ?? geo.size.height,
-                        visibleHeight: geo.size.height, scrollHeight: layout.roomAboveFold,
-                        gap: Self.footerGap, atTop: toTop) {
-                        column(layout)
-                            .frame(width: carded && layout.short && !typed ? layout.sideBySideWidth : layout.columnWidth,
-                                   alignment: .leading)
-                            // Placed by its leading edge, not centred: the side-by-side card is wider
-                            // than the rows, and centring it moved the title sideways as the card
-                            // unfolded.
-                            .padding(.leading, layout.columnX)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        // The footer's height, measured here; the one shown is the one below.
-                        footer(layout)
-                            .hidden()
-                            .accessibilityHidden(true)
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicatorsFlash(onAppear: true)
-                // A column that scrolls fades out above the footer instead of being cut off at it, and
-                // keeps a little room before it. Both are in the gap, which a column that fits keeps
-                // clear, so neither ever reaches one.
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.footerGap / 2)
-                        Color.clear.frame(height: Self.footerGap / 2)
-                    }
-                }
-                // The laptop pose: the room above the fold, and nothing between it and the footer.
-                .frame(height: layout.roomAboveFold)
-                if layout.roomAboveFold != nil { Spacer(minLength: 0) }
-                footer(layout)
+            let layout = HomeLayout(geo, duoEnvironment)
+            ZStack(alignment: .topLeading) {
+                HomeSea(layout: layout).accessibilityHidden(true)
+                content(layout).transition(.opacity)
             }
-            .duoLog(posture, size: geo.size, screen: "connect screen")
+            .duoLog(DuoPosture.read(geo, duoEnvironment), size: geo.size, screen: "connect screen")
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         // After a session ended while this window recorded (#284): where the movie went, for a moment.
@@ -1448,15 +1423,16 @@ struct ConnectScreen: View {
                 .disabled(ConnectionList.cleanGroup(newGroupName) == nil)
             Button("Cancel", role: .cancel) {}
         }
-        // The switch beside the title or a saved Mac's menu: the list hides the pictures and keeps their
-        // files, and tiles show them again at once (ConnectionList.previewPlan); none is taken while the
-        // list shows (ConnectionList.takesPreview).
+        // Settings or a saved Mac's menu: the list hides the pictures and keeps their files, and tiles show them
+        // again at once (ConnectionList.previewPlan); none is taken while the list shows (ConnectionList.takesPreview).
         .onChange(of: styleRaw) { _, raw in
             client.syncPreviews(to: ConnectionList.storedStyle(raw))
         }
+        // Whoever opens something here means to use it: the Mac that opening Ship went to must not take the screen (LaunchConnect).
+        .onChange(of: settings || setup != nil || adding || homeCard != nil) { _, open in if open { client.cancelLaunch() } }
         .onChange(of: client.pairing) { old, new in
             // Paired but no session came (10 s): the card closes, and the Mac is a saved row.
-            if case .paired = old, new == .idle, !client.connected { fold() }
+            if case .paired = old, new == .idle, !client.connected { setup = nil; fold() }
         }
         .onChange(of: client.homeAsk) { _, ask in
             if let ask, ask.phase == .shown {
@@ -1471,6 +1447,12 @@ struct ConnectScreen: View {
                 }
             }
         }
+        // Whatever way a try ends (it failed, it was cancelled): only one that failed leaves a reason in the status.
+        .onChange(of: client.openingName) { old, new in
+            failed = new == nil && !client.connected && HomePolicy.isNote(client.status, idle: Self.idle, opening: false) ? old : nil
+        }
+        .onChange(of: node.state) { _, _ in lookForApp() }
+        .onChange(of: scenePhase, initial: true) { _, _ in lookForApp() }
         // VoiceOver hears each status line (§7.8): a remote dial and why it failed, a reconnect,
         // "Stopped trying…", "… is saved", Forget, and the line a session ended with (why the Mac
         // closed it), which is already set when this screen comes back. A changed Text alone is
@@ -1480,6 +1462,7 @@ struct ConnectScreen: View {
             // The style changed in another Sill window while this one streamed: its pictures follow it.
             client.syncPreviews(to: ConnectionList.storedStyle(styleRaw))
             #if DEBUG
+            if UserDefaults.standard.string(forKey: "SillConnectCase") == "unreachable" { failed = client.macs.first?.name }
             print("connect: \(style.rawValue) (Sill.connectionStyle \(styleRaw ?? "unset"))")
             scheduleStyleToggles()
             // `-SillAXDump <s>`: the connect screen's accessibility elements too, s seconds after it shows,
@@ -1501,21 +1484,75 @@ struct ConnectScreen: View {
         .onChange(of: client.status) { _, line in announce(line) }
     }
 
-    /// Not the idle "Looking for Macs…" lines, which change as the search does.
+    @ViewBuilder private func content(_ layout: HomeLayout) -> some View {
+        switch page {
+        case .link:
+            if let link = client.pendingLink {
+                LinkConfirmation(layout: layout, link: link, pair: {
+                    // The card shows the pairing's progress; should it fail, the scanner (or the
+                    // typed path where there is none) is there to try again. Add a Mac's card, even
+                    // over the home card: the link may name another Mac.
+                    typed = !scannerUsable
+                    chosen = nil
+                    adding = true
+                    client.confirmPendingLink()
+                }, cancel: { client.cancelPendingLink() })
+            }
+        case .pairing:
+            AddMacCard(client: client, layout: layout, typed: $typed, scannerMode: scannerMode, close: fold,
+                       home: adding ? nil : homeCard, chosen: adding ? chosen : nil)
+        case .settings:
+            // The Mac's picture stays on the stage; in a column the panel has the screen.
+            if layout.shape != .column, !firstRun { stage(layout, hero: hero) }
+            HomeSettings(node: node, appOn: appOn, style: style, setStyle: { setStyle($0) },
+                         openTailscale: { move { settings = false; setup = .tailscale } },
+                         close: { move { settings = false } })
+                .place(in: layout.sheet, alignment: layout.sheetAnchor())
+        case .setup(let step):
+            setupScreen(step, layout)
+        case .home:
+            home(layout)
+        }
+    }
+
+    private func move(_ change: @escaping () -> Void) {
+        withAnimation(.easeOut(duration: reduceMotion ? 0.18 : 0.24), change)
+    }
+
+    private func lookForApp() {
+        #if DEBUG
+        // A photo never depends on what runs on the Mac that takes it.
+        if client.mockDiscovery {
+            appOn = UserDefaults.standard.bool(forKey: "SillTailscaleApp")
+            return
+        }
+        #endif
+        let on = Tailscale.localTunnel() != nil
+        if on != appOn { appOn = on }
+    }
+
+    private static let idle = [StreamClient.lookingOnNetwork, StreamClient.lookingNearby]
+
+    /// The status line when it says more than the card does.
+    private var note: String? {
+        HomePolicy.isNote(client.status, idle: Self.idle, opening: client.openingName != nil) ? client.status : nil
+    }
+
+    /// Not the lines of rest.
     private func announce(_ line: String) {
-        guard !line.isEmpty, line != StreamClient.lookingOnNetwork, line != StreamClient.lookingNearby else { return }
+        guard !line.isEmpty, !Self.idle.contains(line) else { return }
         AccessibilityNotification.Announcement(line).post()
     }
 
-    /// The switch beside the title, and Show as List/Tiles in a saved Mac's menu: stores the other style,
-    /// the person's choice from then on (ConnectionList.storedStyle), in every Sill window.
-    private func toggleStyle() {
-        styleRaw = style.toggled.rawValue
+    /// Settings, and Show as List/Tiles in a saved Mac's menu: the person's choice from then on
+    /// (ConnectionList.storedStyle), in every Sill window.
+    private func setStyle(_ new: ConnectionList.Style) {
+        styleRaw = new.rawValue
     }
 
     #if DEBUG
     /// `-SillStyleToggleAt <s>[,<s>…]`: at each of these seconds after the connect screen shows, the
-    /// style is toggled as the switch beside the title toggles it (`toggleStyle`), so the gates, which
+    /// style is toggled as Settings and a Mac's menu set it (`setStyle`), so the gates, which
     /// have no finger, store a choice and see it across a relaunch. Once per run.
     private static var styleTogglesScheduled = false
 
@@ -1526,161 +1563,327 @@ struct ConnectScreen: View {
         for at in times {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) { [self] in
                 let from = style
-                toggleStyle()
-                print("connect: \(from.rawValue) → \(from.toggled.rawValue) at \(at) s, as the switch beside the title does (Sill.connectionStyle \(UserDefaults.standard.string(forKey: ConnectionList.styleKey) ?? "unset"))")
+                setStyle(from.toggled)
+                print("connect: \(from.rawValue) → \(from.toggled.rawValue) at \(at) s, as Settings does (Sill.connectionStyle \(UserDefaults.standard.string(forKey: ConnectionList.styleKey) ?? "unset"))")
             }
         }
     }
     #endif
 
-    private func column(_ layout: ConnectLayout) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Leading, so the title never jumps sideways when the hint, a row or the card widens the
-            // column. Vertically it is still centred (ColumnOverFooter): what adds height moves it up
-            // by half as much. It wraps, never truncates, under the home card ("Pair with" and a
-            // long Mac name).
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .accessibilityAddTraits(carded ? .isHeader : [])
-                .accessibilityFocused($titleFocused)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // The switch between rows and tiles: a 44 pt target over the title's line, which it
-                // overhangs above and below (an overlay, so the column is laid out as before it). Always
-                // (Noah, 2026-10-27: "The list/tiles switch should always show"), whichever style is on
-                // and whether or not a Mac is listed; only the card, which takes the title's place, and a
-                // link's confirmation leave it out. #117 showed it for tiles alone while the list was the
-                // default, which with tiles the default left someone with no Mac who chose the list no way
-                // back.
-                .overlay(alignment: .trailing) {
-                    if !carded, client.pendingLink == nil {
-                        Button {
-                            toggleStyle()
-                        } label: {
-                            Image(systemName: style == .tiles ? "list.bullet" : "square.grid.2x2")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Palette.accent)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(style == .tiles ? "Show as list" : "Show as tiles")
-                    }
-                }
+    // MARK: The setup
 
-            if let link = client.pendingLink {
-                LinkConfirmation(link: link, pair: {
-                    // The card shows the pairing's progress; should it fail, the scanner (or the
-                    // typed path where there is none) is there to try again. Add a Mac's card, even
-                    // over the home card: the link may name another Mac.
-                    typed = !scannerUsable
-                    adding = true
-                    client.confirmPendingLink()
-                }, cancel: { client.cancelPendingLink() })
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-            } else if adding {
-                AddMacCard(client: client, layout: layout, typed: $typed, scannerMode: scannerMode, close: fold, editing: $editing)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 4)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-            } else if let mac = homeCard {
-                AddMacCard(client: client, layout: layout, typed: $typed, scannerMode: scannerMode, close: fold, editing: $editing,
-                           home: mac)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 4)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-            } else {
-                rows(layout)
+    @ViewBuilder private func setupScreen(_ step: Setup, _ layout: HomeLayout) -> some View {
+        switch step {
+        case .welcome:
+            WelcomeScreen(layout: layout, appOn: appOn, note: note, settings: { move { settings = true } },
+                          connect: connectTailscale, useApp: { move { setup = .app } }, scan: { unfold() })
+        case .app:
+            TailscaleAppScreen(layout: layout, appOn: appOn, back: leaveSetup, add: { unfold() }, connect: connectTailscale)
+        case .tailscale:
+            TailscaleScreen(layout: layout, node: node, back: {
+                // With no Mac yet, going back means starting over: nothing is left half signed in.
+                // The welcome is named, not left to the state, which may take a moment to follow.
+                let over = firstRun && !node.state.isConnected
+                if over { node.signOut() }
+                move { setup = over ? .welcome : nil }
+            }, useApp: { move { setup = .app } }, next: firstRun ? "Choose Your Mac" : "Done",
+            finished: { move { setup = firstRun ? .choose : nil } })
+        case .choose:
+            ChooseMacScreen(layout: layout, macs: unpaired, nearby: client.macs.filter { $0.route != .remote && $0.macID == nil && $0.savedByName == nil },
+                            note: note, back: firstRun ? nil : { leaveSetup() }, settings: firstRun ? { move { settings = true } } : nil,
+                            choose: { mac in unfold(mac) }, ask: { client.connect(to: $0) }, scan: { unfold() })
+        }
+    }
+
+    private func connectTailscale() {
+        node.connect()
+        move { setup = .tailscale }
+    }
+
+    private func leaveSetup() { move { setup = nil } }
+
+    /// The tailnet's Macs this device is not paired with.
+    private var unpaired: [TailnetMac] {
+        let known = Set(client.savedMacs.flatMap { $0.allAddresses.map { $0.host.lowercased() } })
+        return node.macs.filter { !known.contains($0.address.lowercased()) }
+    }
+
+    // MARK: Home
+
+    private var hero: FoundMac? {
+        let first = HomePolicy.first(client.macs.map { (id: $0.id, name: $0.name, saved: Self.saved($0) != nil, last: lastOpened($0)) },
+                                     opening: client.openingName)
+        return client.macs.first { $0.id == first } ?? client.macs.first
+    }
+
+    private static func saved(_ mac: FoundMac) -> String? { ConnectionList.tileMac(macID: mac.macID, savedByName: mac.savedByName) }
+
+    private func lastOpened(_ mac: FoundMac) -> Date? { Self.saved(mac).flatMap { client.savedMac($0)?.lastConnectedAt } }
+
+    private func presence(_ mac: FoundMac) -> MacPresence {
+        let row: MacPresence.Row
+        if mac.route == .remote { row = .saved } else {
+            switch mac.homeWord {
+            case .method: row = .network
+            case .updateSill: row = .needsUpdate
+            default: row = .notPaired
+            }
+        }
+        let hosts = Self.saved(mac).flatMap { client.savedMac($0) }?.allAddresses.map(\.host) ?? []
+        #if DEBUG
+        // The mock's rows have no saved Mac behind them: the stand-in tailnet lists them by name.
+        let listed = client.mockDiscovery ? node.macs.first { $0.name == mac.name }?.online : HomePolicy.listed(hosts, in: node.macs)
+        #else
+        let listed = HomePolicy.listed(hosts, in: node.macs)
+        #endif
+        return MacPresence.of(row, tailnet: node.state, listed: listed, appOn: appOn, failed: failed == mac.name, last: lastOpened(mac))
+    }
+
+    /// Every row of one Mac shows its one picture (ConnectionList.tileMac); the list shows none.
+    private func picture(_ mac: FoundMac) -> UIImage? {
+        style == .tiles ? Self.saved(mac).flatMap { client.macPreviews[$0] } : nil
+    }
+
+    @ViewBuilder private func home(_ layout: HomeLayout) -> some View {
+        if let hero {
+            if layout.shape != .column { stage(layout, hero: hero) }
+            VStack(spacing: 0) {
+                header.padding(.bottom, layout.short ? 6 : 10)
+                // Down to the screen's edge, under the capsule, which floats over what scrolls.
+                GeometryReader { geo in
+                    ScrollView(.vertical) {
+                        VStack(spacing: 12) {
+                            notes
+                            if layout.shape == .column {
+                                heroCard(hero, layout)
+                            } else {
+                                heroBar(hero, wide: layout.shape == .lid)
+                                    .padding(layout.shape == .lid ? 20 : 18)
+                                    .modifier(HomePlate(radius: 34))
+                            }
+                            others(than: hero, layout)
+                            // A screen this short has no room to float it: it follows the Macs.
+                            if layout.short { capsule }
+                        }
+                        // Beside the picture the first Mac stands at its height; over a table or in a column, at the top.
+                        .frame(minHeight: geo.size.height - capsuleRoom(layout), alignment: layout.shape == .pages ? .center : .top)
+                    }
+                    .contentMargins(.top, 4, for: .scrollContent)
+                    .contentMargins(.bottom, capsuleRoom(layout) - 4, for: .scrollContent)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.hidden)
+                }
+                .padding(.bottom, -(layout.size.height + layout.insets.bottom - layout.deck.maxY))
+            }
+            .place(in: layout.deck)
+            if !layout.short {
+                // The water closes over what scrolls under the capsule: the two would read through each other.
+                let deep = SeaTime.now.colors.waterDeep
+                LinearGradient(colors: [deep.opacity(0), deep.opacity(0.92), deep], startPoint: .top, endPoint: .bottom)
+                    .frame(width: layout.full.width, height: Self.capsuleFade + layout.insets.bottom)
+                    .offset(x: -layout.insets.leading, y: layout.size.height - Self.capsuleFade)
+                    .allowsHitTesting(false)
+                capsule.place(in: layout.deck, alignment: .bottom)
             }
         }
     }
 
-    @ViewBuilder private func rows(_ layout: ConnectLayout) -> some View {
-        Text(client.status)
-            .font(.system(size: 13))
-            .foregroundStyle(Palette.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 4)
+    private static let capsuleFade: CGFloat = 92
 
+    /// The capsule at the foot of the screen, the room under it and a little over it.
+    private func capsuleRoom(_ layout: HomeLayout) -> CGFloat { TailnetNode.isAvailable && !layout.short ? 104 : 40 }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("Ship")
+                .shipTitle()
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            ShipRoundButton(symbol: "plus", label: "Add a Mac") { addMac() }
+            ShipRoundButton(symbol: "gearshape", label: "Settings") { move { settings = true } }
+        }
+        .frame(minHeight: HomeLayout.header)
+    }
+
+    /// The Mac's own screen as it was last seen, in a bezel: the laptop's lid, the book's leading page. The list keeps
+    /// no pictures, and leaves the sea open.
+    @ViewBuilder private func stage(_ layout: HomeLayout, hero: FoundMac?) -> some View {
+        if let hero, style == .tiles {
+            let image = picture(hero)
+            let bezel: CGFloat = layout.short ? 7 : 9
+            let room = CGSize(width: layout.stage.width - 2 * bezel, height: layout.stage.height - 2 * bezel)
+            let size = HomeLayout.fit(aspect: MacPicture.aspect(image), in: room)
+            Button { open(hero) } label: {
+                MacPicture(image: image, name: hero.name, radius: 22)
+                    .frame(width: size.width, height: size.height)
+                    .padding(bezel)
+                    .modifier(HomePlate(radius: 22 + bezel))
+            }
+            .buttonStyle(.plain)
+            .contextMenu { menu(for: hero) }
+            .accessibilityHidden(true)      // the bar beside it says and does the same
+            .place(in: layout.stage, alignment: .center)
+        }
+    }
+
+    private func heroCard(_ mac: FoundMac, _ layout: HomeLayout) -> some View {
+        VStack(spacing: 0) {
+            if style == .tiles {
+                let image = picture(mac)
+                Button { open(mac) } label: {
+                    MacPicture(image: image, name: mac.name)
+                        .frame(height: min((layout.deck.width - 16) / MacPicture.aspect(image), layout.deck.height * 0.46))
+                }
+                .buttonStyle(.plain)
+                .contextMenu { menu(for: mac) }
+                .accessibilityHidden(true)
+                .padding(8)
+            }
+            heroBar(mac, wide: true)
+                .padding(.horizontal, 18)
+                .padding(.top, style == .tiles ? 6 : 18)
+                .padding(.bottom, 18)
+        }
+        .modifier(HomePlate())
+    }
+
+    /// The first Mac's name, its state and the screen's one white button. `wide`: the button is beside the name.
+    @ViewBuilder private func heroBar(_ mac: FoundMac, wide: Bool) -> some View {
+        let opening = client.openingName == mac.name || asking(mac)
+        let side = wide && !typeSize.isAccessibilitySize
+        let info = VStack(alignment: .leading, spacing: 5) {
+            // The name stays as it is while the Mac opens: only the line under it changes, so the card never jumps.
+            Text(mac.name)
+                .font(.title2.weight(.semibold))
+                .tracking(-0.2)
+                .foregroundStyle(Palette.text)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if opening {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(Palette.barLabel)
+                    Text(asking(mac) ? "Asking it for a code…" : mac.route == .remote ? "Opening through Tailscale…" : "Opening…")
+                }
+                .font(.subheadline)
+                .foregroundStyle(Palette.barLabel)
+            } else {
+                StateLine(presence: presence(mac))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .contextMenu { menu(for: mac) }
+        .accessibilityElement(children: .combine)
+        let button = Group {
+            if opening {
+                Button { cancelOpening() } label: { Text("Cancel").frame(maxWidth: side ? nil : .infinity) }
+                    .buttonStyle(QuietCapsuleStyle(large: !side))
+            } else {
+                Button { open(mac) } label: { Text(verb(mac)).frame(maxWidth: side ? nil : .infinity) }
+                    .buttonStyle(OpenButtonStyle(large: !side))
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityLabel("\(verb(mac)) \(mac.name)")
+                    .accessibilityHint(hint(mac))
+            }
+        }
+        if side {
+            HStack(alignment: .center, spacing: 14) { info; button }
+        } else {
+            VStack(alignment: .leading, spacing: 18) { info; button }
+        }
+    }
+
+    private func verb(_ mac: FoundMac) -> String { presence(mac) == .notPaired ? "Pair" : "Open" }
+
+    private func open(_ mac: FoundMac) {
+        guard client.openingName != mac.name else { return }
+        failed = nil
+        client.connect(to: mac)
+    }
+
+    private func cancelOpening() {
+        client.cancelHomeAsk()
+        client.cancelOpening()
+    }
+
+    /// Every other Mac, in its group: two or more as tiles or rows on one plate, a lone one always as a row.
+    @ViewBuilder private func others(than hero: FoundMac, _ layout: HomeLayout) -> some View {
+        // Every row of one Mac in its group, a row taken for it by its name too (ConnectionList.tileMac).
+        let sections = ConnectionList.sections(for: client.macs.filter { $0.id != hero.id },
+                                               macID: { ConnectionList.tileMac(macID: $0.macID, savedByName: $0.savedByName) },
+                                               groups: client.macGroups)
+        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+            VStack(alignment: .leading, spacing: 0) {
+                if let title = section.title {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.barLabel)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 14)
+                        .padding(.bottom, 2)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                let cols = layout.tileColumns(accessibleText: typeSize.isAccessibilitySize)
+                if style == .tiles, cols > 0, section.items.count > 1 {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: cols), spacing: 16) {
+                        ForEach(section.items) { macTile($0) }
+                    }
+                    .padding(14)
+                } else {
+                    ForEach(section.items) { mac in
+                        macRow(mac, first: mac.id == section.items.first?.id, pictured: style == .tiles && !layout.short)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .modifier(HomePlate(radius: 28))
+        }
+    }
+
+    @ViewBuilder private var notes: some View {
+        if let note {
+            HomeNote(text: note)
+        }
         // A file shared into Sill (StreamClient+Files) waits for a session that takes files: once there is one,
         // the stream's chip asks to send it; until then this line says so, with Cancel.
         if let shared = client.filesShared, !client.connected {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "square.and.arrow.up").foregroundStyle(Palette.muted).accessibilityHidden(true)
-                Text(DeviceFilesCopy.sharedWaits(shared.names))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button(DeviceFilesCopy.cancel) { client.cancelShared() }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.accent)
-                    .accessibilityLabel("Don’t send \(DeviceFilesCopy.what(shared.names))")
-            }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 6)
+            HomeNote(symbol: "square.and.arrow.up", text: DeviceFilesCopy.sharedWaits(shared.names),
+                     action: (DeviceFilesCopy.cancel, "Don’t send \(DeviceFilesCopy.what(shared.names))", { client.cancelShared() }))
         }
-
-        // Every row of one Mac in its group, a row taken for it by its name too (ConnectionList.tileMac).
-        let sections = ConnectionList.sections(for: client.macs, macID: { ConnectionList.tileMac(macID: $0.macID, savedByName: $0.savedByName) },
-                                               groups: client.macGroups)
-        if style == .list, sections.count <= 1, sections.first?.title == nil {
-            ForEach(client.macs) { mac in
-                macRow(mac)
-            }
-        } else {
-            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                if let sectionTitle = section.title {
-                    Text(sectionTitle)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 4)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                if style == .tiles {
-                    let cols = ConnectionList.columns(forWidth: layout.columnWidth, accessibleText: typeSize.isAccessibilitySize)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
-                        ForEach(section.items) { mac in
-                            macTile(mac)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                } else {
-                    ForEach(section.items) { mac in
-                        macRow(mac)
-                    }
-                }
-            }
-        }
-
-
-        // Always the last line, from the first frame, so nothing moves when it is needed.
-        Button(action: unfold) {
-            Text("Add a Mac…")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.accent)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 10)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Pairs this \(device) with a Mac so you can reach it away from home.")
     }
 
-    /// A saved Mac's row or tile: Connect (a Remote row) or Connect Remotely (its network row, to
-    /// try the VPN path at home), Group, Show as Tiles/List, Remove Preview Picture, and Forget.
-    /// Other Macs' rows have no menu.
+    @ViewBuilder private var capsule: some View {
+        if TailnetNode.isAvailable {
+            let (words, tone) = HomePolicy.capsule(node.state, appOn: appOn)
+            Button {
+                move { if node.state.isConnected || (node.state == .off && appOn) { settings = true } else { setup = .tailscale } }
+            } label: {
+                HStack(spacing: 9) {
+                    if node.state == .starting {
+                        ProgressView().controlSize(.small).tint(Palette.text)
+                    } else {
+                        StateDot(tone: tone)
+                    }
+                    Text(words).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
+                }
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+                .shipGlass(Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(node.state.isConnected ? "Opens Settings." : "Shows what to do next.")
+        }
+    }
+
+    /// A saved Mac's menu: Open, Group, Show as Tiles/List, Remove Preview Picture, and Forget.
+    /// Other Macs have none.
     @ViewBuilder private func menu(for mac: FoundMac) -> some View {
         if let id = mac.macID {
             if mac.route == .remote {
-                Button { client.connect(to: mac) } label: { Label("Connect", systemImage: "globe") }
+                Button { open(mac) } label: { Label("Open", systemImage: "play") }
             } else if mac.route == .network {
-                Button { client.connectRemotely(id) } label: { Label("Connect Remotely", systemImage: "globe") }
+                Button { client.connectRemotely(id) } label: { Label("Open Through Tailscale", systemImage: "globe") }
             }
             let currentGroup = ConnectionList.cleanGroup(client.macGroups[id])
             Menu {
@@ -1701,7 +1904,7 @@ struct ConnectScreen: View {
                 Label(currentGroup.map { "Group: \($0)" } ?? "Group", systemImage: "folder")
             }
             Button {
-                toggleStyle()
+                setStyle(style.toggled)
             } label: {
                 Label(style == .tiles ? "Show as List" : "Show as Tiles",
                       systemImage: style == .tiles ? "list.bullet" : "square.grid.2x2")
@@ -1716,26 +1919,38 @@ struct ConnectScreen: View {
         }
     }
 
-    private func macRow(_ mac: FoundMac) -> some View {
-        // The kind of link, never the Wi-Fi network's name: that needs Location access, which
-        // Sill does not ask for (DiscoveryPolicy.method); "Remote" for a saved Mac dialed away
-        // from home; at home, what a tap does first when it pairs ("Not paired", "Wired" over
-        // the cable) or cannot connect ("Update Sill"), with VoiceOver's label and hint for it
-        // (DiscoveryPolicy.RowWord). The row a tap's ask is waiting on is lit, as the drawer
-        // lights the app on screen, while the status line says "Pairing with…".
-        DrawerRow(height: 50, highlighted: asking(mac),
-                  title: mac.name, trailing: mac.word,
-                  action: { client.connect(to: mac) }) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.iconFallback)
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white)
+    private func macRow(_ mac: FoundMac, first: Bool, pictured: Bool) -> some View {
+        Button { open(mac) } label: {
+            HStack(spacing: 14) {
+                if pictured {
+                    MacPicture(image: picture(mac), name: mac.name, radius: 10).frame(width: 72, height: 45)
+                } else {
+                    MacBadge(name: mac.name)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mac.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    StateLine(presence: presence(mac))
+                }
+                Spacer(minLength: 8)
+                if asking(mac) {
+                    ProgressView().controlSize(.small).tint(Palette.text)
+                } else {
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Palette.barLabel)
+                }
             }
-            .frame(width: 32, height: 32)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(minHeight: 66)
+            .contentShape(Rectangle())
         }
-        .accessibilityLabel(rowLabel(mac))
-        .accessibilityHint(rowHint(mac))
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { if !first { Rectangle().fill(.white.opacity(0.14)).frame(height: 0.5).padding(.leading, pictured ? 102 : 72) } }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(hint(mac))
         .contextMenu { menu(for: mac) }
     }
 
@@ -1744,124 +1959,104 @@ struct ConnectScreen: View {
         client.homeAsk.map { $0.phase == .asking && $0.target.row == mac.id } ?? false
     }
 
-    private func rowLabel(_ mac: FoundMac) -> String {
-        mac.route == .remote ? "\(mac.name), Remote" : mac.homeWord.label(name: mac.name)
-    }
-
-    private func rowHint(_ mac: FoundMac) -> String {
-        mac.route == .remote ? "Connects through your VPN or the internet."
+    private func hint(_ mac: FoundMac) -> String {
+        mac.route == .remote ? "Opens it through Tailscale."
             : mac.homeWord.hint(name: mac.name, device: device, direct: mac.direct)
     }
 
     private func macTile(_ mac: FoundMac) -> some View {
-        let highlighted = asking(mac)
-        // Every row of one Mac shows its one picture: Wired, Wi-Fi, Direct and Remote (ConnectionList.tileMac).
-        let preview = ConnectionList.tileMac(macID: mac.macID, savedByName: mac.savedByName).flatMap { client.macPreviews[$0] }
-        return Button(action: { client.connect(to: mac) }) {
-            VStack(alignment: .leading, spacing: 0) {
-                // The band sets the size; the picture fills it as an overlay, which never sizes the
-                // tile, and is clipped to it. In the band's place, a picture wider than its cell (a
-                // 16:9 or 2.39:1 screen) made the tile wider than its column.
-                Rectangle()
-                    .fill(Palette.iconFallback.opacity(0.35))
-                    .frame(height: 92)
+        Button { open(mac) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                MacPicture(image: picture(mac), name: mac.name, radius: 16)
+                    .aspectRatio(1.6, contentMode: .fit)
                     .overlay {
-                        if let preview {
-                            Image(uiImage: preview)
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            Image(systemName: "desktopcomputer")
-                                .font(.system(size: 24))
-                                .foregroundStyle(.white.opacity(0.85))
-                        }
+                        if asking(mac) { ProgressView().tint(Palette.text) }
                     }
-                    .clipped()
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(mac.name)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
-                        .truncationMode(.tail)
-                    if let word = mac.word {
-                        Text(word)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.muted)
-                            .lineLimit(1)
-                    }
+                        .truncationMode(.middle)
+                    StateLine(presence: presence(mac), font: .footnote)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .padding(.horizontal, 4)
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(highlighted ? Palette.accent.opacity(0.22) : Palette.control))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(highlighted ? Palette.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(rowLabel(mac))
-        .accessibilityHint(rowHint(mac))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(hint(mac))
         .contextMenu { menu(for: mac) }
     }
 
-    private func unfold() {
+    // MARK: The cards
+
+    /// Add a Mac: the tailnet's Macs to choose from when Ship is on it and there is one, else the scanner.
+    private func addMac() {
+        if node.state.isConnected, !unpaired.isEmpty { move { setup = .choose } } else { unfold() }
+    }
+
+    private func unfold(_ mac: TailnetMac? = nil) {
         client.cancelHomeAsk()      // a tap's ask still waiting for its answer: Add a Mac is another way
         client.pairing = .idle
         typed = !scannerUsable
-        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .spring(duration: 0.3, bounce: 0.1)) { adding = true }
-        titleFocused = true
+        chosen = mac
+        move { adding = true }
     }
 
     /// The Mac shows its code: its card, on the scanner (the typed path where there is none). The
     /// pairing is left as it is: the DEBUG gates type the code as the answer arrives.
     private func unfoldHome(_ mac: String) {
         typed = !scannerUsable
-        editing = false
-        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .spring(duration: 0.3, bounce: 0.1)) {
+        move {
             adding = false
             homeCard = mac
         }
-        titleFocused = true
     }
 
     /// Cancel, Esc and the escape gesture, on either card: the ask or pairing in flight stops, and
-    /// the rows come back.
+    /// what was there before comes back.
     private func fold() {
         client.cancelPairing()
-        editing = false
-        withAnimation(.easeOut(duration: 0.18)) {
+        move {
             adding = false
+            chosen = nil
             homeCard = nil
         }
-        titleFocused = true
     }
 
     /// The home card's ask ended some other way: nothing left to cancel.
     private func foldHome() {
-        editing = false
-        withAnimation(.easeOut(duration: 0.18)) { homeCard = nil }
-        titleFocused = true
+        move { homeCard = nil }
+    }
+}
+
+extension StreamClient {
+    /// The Mac being opened or waited for, while no session is up: its card says so, with Cancel. Not one the reconnect
+    /// gave up on, or that answered for good: its card is a card again, and a tap opens it.
+    var openingName: String? {
+        #if DEBUG
+        if mockDiscovery {
+            for start in ["Connecting to ", "Reconnecting to "] where status.hasPrefix(start) {
+                return status.dropFirst(start.count).replacingOccurrences(of: " remotely…", with: "")
+                    .replacingOccurrences(of: " directly…", with: "").replacingOccurrences(of: "…", with: "")
+            }
+            return nil
+        }
+        #endif
+        guard !connected, remoteDial != nil || connection != nil || reconnect?.remoteAllowed == true else { return nil }
+        return hostName
     }
 
-    // MARK: The footer
-
-    private func footer(_ layout: ConnectLayout) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Connect both devices to Tailscale. In the Mac’s Sill menu, choose Pair iPhone or iPad…, then tap Add a Mac… here.")
-                .fixedSize(horizontal: false, vertical: true)
-            if let version = VersionLabel.shown { VersionLine(label: version) }
-        }
-        .font(.footnote)
-        .foregroundStyle(Palette.muted)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(10)
-        .frame(width: layout.columnWidth, alignment: .leading)
-        .padding(.leading, layout.columnX)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    /// Cancel on that card, as Disconnect ends a session: the dial and the reconnect both stop.
+    func cancelOpening() {
+        guard !connected, openingName != nil else { return }
+        #if DEBUG
+        if mockDiscovery { status = Self.lookingOnNetwork; return }
+        #endif
+        disconnect()
     }
 }
 
@@ -1902,68 +2097,4 @@ extension VersionLabel {
         #endif
         return VersionLabel(info: info)
     }()
-}
-
-/// The connect screen's column inside the scroll view that sits above its footer. The column sits
-/// where it would without a footer: centred in `centreHeight` (the whole height, or the Duo's top
-/// half) or, while a field has the keyboard, at the top. A column that would come within `gap` of
-/// the footer rises to keep it, but never closer than 16 pt to the top. The content is then exactly
-/// the scroll view's height, so nothing scrolls; a column that cannot keep both makes the content
-/// taller, with the same 16 pt above it, and scrolls. So at the switch the column neither moves nor
-/// jumps: it rises until it is 16 pt from the top, and from there it scrolls.
-///
-/// The second subview is the footer again, hidden, which only gives the footer's height: the scroll
-/// view is `visibleHeight` less that, and its content never learns its container's height. In the
-/// Duo's laptop pose the scroll view is the room above the fold instead (`scrollHeight`).
-private struct ColumnOverFooter: Layout {
-    /// The height the column is centred in, from the top.
-    let centreHeight: CGFloat
-    /// The scroll view and the footer together: the screen's height.
-    let visibleHeight: CGFloat
-    /// The scroll view's own height when it is not the screen less the footer: the laptop pose's
-    /// room above the fold.
-    var scrollHeight: CGFloat? = nil
-    let gap: CGFloat
-    /// A field has the keyboard: the column at the top.
-    let atTop: Bool
-    /// The least room above the column, however it sits: risen, at the top or scrolling.
-    private let topRoom: CGFloat = 16
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let (column, footer) = sizes(width: proposal.width, subviews) else { return .zero }
-        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? max(column.width, footer.width)
-        let room = scrollHeight ?? (visibleHeight - footer.height)
-        // A point short of the scroll view while it fits, so no rounding ever lets it scroll.
-        return CGSize(width: width, height: fits(column: column.height, room: room) ? max(0, room - 1)
-                                                                                   : topRoom + column.height + gap)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let (column, footer) = sizes(width: bounds.width, subviews) else { return }
-        let room = scrollHeight ?? (visibleHeight - footer.height)
-        let y: CGFloat
-        if !fits(column: column.height, room: room) || atTop {
-            y = topRoom
-        } else {
-            let centred = centreHeight / 2 - column.height / 2
-            let clear = room - gap - column.height
-            y = max(topRoom, min(centred, clear))
-        }
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + y), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: column.height))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: footer.height))
-    }
-
-    /// Whether the column keeps the room above it and the gap below without scrolling.
-    private func fits(column: CGFloat, room: CGFloat) -> Bool {
-        topRoom + column + gap <= room
-    }
-
-    /// The column's and the footer's heights at this width, each as tall as it wants.
-    private func sizes(width: CGFloat?, _ subviews: Subviews) -> (CGSize, CGSize)? {
-        guard subviews.count == 2 else { return nil }
-        let proposal = ProposedViewSize(width: width, height: nil)
-        return (subviews[0].sizeThatFits(proposal), subviews[1].sizeThatFits(proposal))
-    }
 }

@@ -9,15 +9,19 @@ import SwiftUI
 struct RecordingLight: View {
     @ObservedObject var client: StreamClient
     var linkLineShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let r = client.recording
         switch r.phase {
         case .counting(let n):
             Text(RecordingPolicy.Copy.count(n))
-                .font(.system(size: 72, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 8)
+                .font(.system(size: 72, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Palette.text)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: n)
+                .frame(width: 132, height: 132)
+                .picturePlate(Circle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
                 .accessibilityLabel(RecordingPolicy.Copy.countSpoken(n))
@@ -31,10 +35,12 @@ struct RecordingLight: View {
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.black.opacity(0.55), in: Capsule())
-            .foregroundStyle(r.minutesLeft == nil ? Color.white : Color.orange)
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 30)
+            // Solid, not glass: it stays as long as the recording does, over a picture that moves.
+            .lastingPlate(Capsule(style: .continuous))
+            .foregroundStyle(r.minutesLeft == nil ? Palette.text : Palette.signal)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(RecordingPolicy.Copy.lightSpoken(seconds: seconds, bytes: r.bytes, minutesLeft: r.minutesLeft))
             .padding(10)
@@ -52,23 +58,6 @@ struct RecordingNoteView: View {
     let note: RecordingNote
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(note.warning ? Color.orange : Palette.accent)
-                .accessibilityHidden(true)
-            Text(note.text)
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Capsule(style: .continuous).fill(Palette.bar))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(note.text)
-        .accessibilityAddTraits(.isStaticText)
+        ChipNote(symbol: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill", warning: note.warning, text: note.text)
     }
 }

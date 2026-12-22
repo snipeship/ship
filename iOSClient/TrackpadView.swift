@@ -3,7 +3,7 @@ import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import StreamProtocol
 
-/// The portrait trackpad: the well, its dot grid, the hint, and the touch surface itself.
+/// The portrait trackpad: the well, the hint until the pad has been used once, and the touch surface itself.
 ///
 /// The opposite input model to `InputOverlay`, which is direct-touch — there the pointer goes where
 /// you touch. Here the pad is relative, like a Mac's, so this side has to remember where the
@@ -32,50 +32,48 @@ struct Trackpad: View {
     /// rests here while it draws on the picture above (`StreamClient.fingersSilent`).
     var fingersSilent: (TimeInterval) -> Bool = { _ in false }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+    /// Whether a finger has ever used a pad on this device: the hint has done its work then.
+    @AppStorage("Sill.trackpadUsed") private var used = false
 
     var body: some View {
         ZStack {
-            Palette.trackpad
-            DotGrid().allowsHitTesting(false)
-            TrackpadView(send: send, setPointer: setPointer, feed: feed, onFingers: onFingers,
+            TrackpadWell()
+            TrackpadView(send: send, setPointer: setPointer, feed: feed,
+                         onFingers: { count in
+                             onFingers(count)
+                             // As the finger lifts, not as it lands: the words stay for the stroke they explain.
+                             if count == 0, !used { withAnimation(.smooth(duration: 0.4)) { used = true } }
+                         },
                          latched: latched, onModifiersConsumed: onModifiersConsumed, locked: locked,
                          verticalSpan: verticalSpan, sendGesture: sendGesture, fingersSilent: fingersSilent)
-            VStack {
-                Spacer(minLength: 0)
-                Text("Drag to move the pointer. Tap to click, two fingers to scroll.")
-                    .font(.system(size: 13))
+            if !used {
+                Text("Drag to move the pointer.\nTap to click, two fingers to scroll.")
+                    .font(.system(size: 14))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
+                    .padding(18)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
-            .padding(18)
-            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .clipShape(TrackpadWell.shape)
     }
 }
 
-/// 1 pt dots on an 18 pt grid, the board's texture for "this surface is the one you drag on".
-private struct DotGrid: View {
+/// The pad's look: a calm, darker place in the backdrop, with a hairline that catches light along its lower edge, as
+/// something sunk into the surface does. Content, not glass: nothing is pressed here but the pad itself.
+struct TrackpadWell: View {
+    static let shape = GlassTray.shape
+
     var body: some View {
-        Canvas { context, size in
-            let step: CGFloat = 18
-            let radius: CGFloat = 1
-            let dot = GraphicsContext.Shading.color(.white.opacity(0.07))
-            var y = step / 2
-            while y < size.height {
-                var x = step / 2
-                while x < size.width {
-                    context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius,
-                                                        width: radius * 2, height: radius * 2)),
-                                 with: dot)
-                    x += step
-                }
-                y += step
+        Self.shape
+            .fill(Palette.deep.opacity(0.5))
+            .overlay {
+                Self.shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.07), .white.opacity(0.2)], startPoint: .top, endPoint: .bottom),
+                                        lineWidth: 0.5)
             }
-        }
+            .allowsHitTesting(false)
     }
 }
 
@@ -122,6 +120,7 @@ struct TrackpadView: UIViewRepresentable {
     /// picture's input view (`InputOverlayView.takePointerTouch`), which takes them where they point.
     var pointerTouch: (UITouch.Phase, UITouch, UIEvent?) -> Void = { _, _, _ in }
     var fingersSilent: (TimeInterval) -> Bool = { _ in false }
+    var typing: (TimeInterval) -> Bool = { _ in false }
 
     func makeUIView(context: Context) -> TrackpadSurface {
         let view = TrackpadSurface(frame: .zero, overPicture: overPicture)
@@ -145,6 +144,7 @@ struct TrackpadView: UIViewRepresentable {
         uiView.sendGesture = sendGesture
         uiView.pointerTouch = pointerTouch
         uiView.fingersSilent = fingersSilent
+        uiView.typing = typing
         // Called from a gesture callback, never from inside a SwiftUI update, so the binding write
         // it performs needs no hop to the next runloop turn.
         uiView.onModifiersConsumed = onModifiersConsumed
@@ -204,6 +204,10 @@ final class TrackpadSurface: UIView, UIGestureRecognizerDelegate {
     /// The stroke under way is such a palm's: no pointer move, click, scroll or gesture comes of it.
     /// Never while the press-and-hold drag holds the button, which must still come up.
     private var palm: Bool { !dragging && fingersSilent(strokes.strokeBeganAt) }
+    /// Whether a stroke that began at this time is a hand that types on the laptop deck above this pad
+    /// (`LaptopDeckKeys.brushes`): it clicks and drags nothing, as on a Mac.
+    var typing: (TimeInterval) -> Bool = { _ in false }
+    private var brush: Bool { !dragging && typing(strokes.strokeBeganAt) }
 
     /// The virtual cursor, in frame coordinates (0…1), starting in the middle, clamped, so pushing
     /// past an edge parks the pointer there instead of losing it (PadCursor, pure, checked in
@@ -655,18 +659,18 @@ final class TrackpadSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleTap() {
-        guard !strokes.silent, !palm else { return }
+        guard !strokes.silent, !palm, !brush else { return }
         click(down: .leftDown, up: .leftUp)
     }
 
     /// Two fingers is the right button, the way a Mac trackpad's secondary click works.
     @objc private func handleTwoFingerTap() {
-        guard !strokes.silent, !pinchedThisStroke, !palm else { return }
+        guard !strokes.silent, !pinchedThisStroke, !palm, !brush else { return }
         click(down: .rightDown, up: .rightUp)
     }
 
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard !strokes.silent, !palm else { return }
+        guard !strokes.silent, !palm, !brush else { return }
         switch gesture.state {
         case .began:
             dragging = true

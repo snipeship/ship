@@ -1,7 +1,7 @@
 #!/bin/bash
 # VersionLabel (iOSClient/VersionLabel.swift) on its own: the app's version and build as the connect screen's
 # footer and the Settings panel's last line show them (Noah, 2026-11-11; docs/version-label-plan.md): the
-# words shown and copied ("Sill 0.6.2 (1400)") and spoken ("Sill version 0.6.2, build 1400"), from the two
+# words shown and copied ("Ship 0.6.2 (1400)") and spoken ("Ship version 0.6.2, build 1400"), from the two
 # Info.plist keys, a missing one, white space, control and format characters, numbers, Booleans and other
 # types, and 20,000 seeded random values against the invariants.
 #   Tests/checks/version-label/run.sh             compile and run the check

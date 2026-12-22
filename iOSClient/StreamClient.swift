@@ -230,7 +230,7 @@ final class StreamClient: ObservableObject {
     /// access (updateDiscovery); any other status (a disconnect, a failure) stays as it was set.
     static let lookingOnNetwork = "Choose a paired Mac or add one over Tailscale."
     static let lookingNearby = "Connect over Tailscale"
-    static let allowLocalNetwork = "To find your Mac, allow Local Network for Sill in Settings."
+    static let allowLocalNetwork = "To find your Mac, allow Local Network for Ship in Settings."
 
     // Switcher catalog, as the host sends it. Published on main.
     @Published var macName = ""
@@ -338,8 +338,21 @@ final class StreamClient: ObservableObject {
     /// are fractions of this, so the overlay needs it to letterbox touches the way the layer does.
     /// Known: the picture has come, for Picture in Picture's offer (#291).
     @Published var videoSize: CGSize = .zero {
-        didSet { if (videoSize == .zero) != (oldValue == .zero) { PictureInPictureHub.shared.update() } }
+        didSet {
+            guard (videoSize == .zero) != (oldValue == .zero) else { return }
+            PictureInPictureHub.shared.update()
+            if videoSize != .zero, feelsFirstPicture, session != nil {
+                feelsFirstPicture = false
+                if UIDevice.current.userInterfaceIdiom == .phone { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            }
+        }
     }
+    /// The next first picture is felt: that of a session the person started or that opening Ship did, once. A reconnect that
+    /// picks a session up again is silent (`sessionConnected`). Main thread.
+    private var feelsFirstPicture = false
+    /// The saved Mac that opening Ship goes to (its Mac ID), while it is being dialed: the home screen shows it
+    /// (StreamClient+Remote's `connectAtLaunch`). Nil once it is connected, has failed, or was cancelled. Main thread.
+    @Published var launchTarget: String?
     // The pointer sprite (docs/pointer-visibility-plan.md §7.3; the rules are PointerPresence.swift's).
     // One sprite in the display view shows the Mac's pointer while the Mac, or another device, moved it
     // last (kind 26 says where), and this device's own only for the portrait trackpad (and the Pencil,
@@ -432,6 +445,7 @@ final class StreamClient: ObservableObject {
     /// before it then, and start afresh for a session the person started. Main thread.
     func sessionConnected(reconnected: Bool) {
         startTourSession(reconnected: reconnected)
+        if !reconnected { feelsFirstPicture = true }
         personSessionAt = DeviceIdlePolicy.sessionStart(previous: personSessionAt, reconnected: reconnected,
                                                         now: ProcessInfo.processInfo.systemUptime)
     }
@@ -752,10 +766,7 @@ final class StreamClient: ObservableObject {
     var directWirelessMacs = UserDefaults.standard.stringArray(forKey: StreamClient.directWirelessMacsKey) ?? []
     private static let directWirelessMacsKey = "Sill.directWirelessMacs"
     /// What the network browser has shown of each saved Mac, by Mac ID (DiscoveryPolicy.sightings,
-    /// the rule `sightings` follows by Bonjour name; the ID outlasts a rename to "Mac mini (2)"): a
-    /// lost saved Mac gets no remote dial within `networkGrace` of the moment its network row went,
-    /// since a Mac the network listed moments ago is taken to be blinking, not gone
-    /// (DiscoveryPolicy.remoteDialDue).
+    /// the rule `sightings` follows by Bonjour name; the ID outlasts a rename to "Mac mini (2)").
     var savedSightings = DiscoveryPolicy.NetworkSightings()
     #if DEBUG
     /// Harness connect cases: the discovery state is seeded, no browser ever runs, and Search Nearby
@@ -765,7 +776,7 @@ final class StreamClient: ObservableObject {
 
     // Sessions and reconnecting (main thread; StreamClient+Remote.swift).
     /// Why a remote dial was made: its failure copy and its retries depend on it.
-    enum DialReason: Equatable { case tap, automatic, connectRemotely, afterPairing, launchArgument }
+    enum DialReason: Equatable { case tap, automatic, connectRemotely, afterPairing, launchArgument, launch }
 
     /// The current connection's facts: set when it starts, cleared when it ends.
     struct Session {
@@ -776,7 +787,11 @@ final class StreamClient: ObservableObject {
         var bonjourName: String?
         /// Remote: the address that won, and why it was dialed.
         var candidate: RemoteDialPolicy.Candidate?
+        /// Remote: by the Tailscale app's tunnel or by Ship's own node.
+        var road: RemoteDialPolicy.Road? = nil
         var why: DialReason?
+        /// The Mac's address when the session runs through Ship's own node.
+        var nodeHost: String? { road == .node ? candidate?.host : nil }
         /// At home: how its connections speak to the Mac's door (docs/home-pairing-plan.md §7.2),
         /// plain or TLS, and the key each is pinned to; nil for a remote session.
         var home: DiscoveryPolicy.HomeTrust? = nil
@@ -785,7 +800,13 @@ final class StreamClient: ObservableObject {
         /// The endpoint dialed (the DEBUG move and path tests start from it).
         var endpoint: NWEndpoint? = nil
     }
-    var session: Session?
+    var session: Session? {
+        didSet {
+            guard session?.nodeHost != oldValue?.nodeHost else { return }
+            let host = session?.nodeHost
+            MainActor.assumeIsolated { TailnetNode.shared.sessionHost = host }
+        }
+    }
 
     /// The row a session at home was dialed from.
     struct HomeRow: Equatable {
@@ -808,12 +829,12 @@ final class StreamClient: ObservableObject {
         var bonjourName: String?
         /// What the status line calls the Mac.
         var name: String
-        /// systemUptime of the loss, and this device's path then.
+        /// systemUptime of the loss.
         var lostAt: Double
-        var pathAtLoss: String
         /// False after goodbye `remoteOff` or `internetOff`: the rows only.
         var remoteAllowed: Bool
-        var rememberedDirect: Bool
+        /// …and false after `redialWindow` without an answer: coming back to the app starts it again.
+        var ranOut = false
         var remoteFailures = 0
         var nextRemoteAt = 0.0
         /// The session ended with goodbye `quit`: a row listed since before `lostAt` is the Mac's
@@ -1076,6 +1097,8 @@ final class StreamClient: ObservableObject {
     private var worstRecentRttMs: Double?
     /// A remote connection's path stopped being viable at this time; nil while viable.
     private var unviableSince: Double?
+    /// The connection goes through Ship's own node: to Network.framework one to this device itself, which never stops being viable. On `queue`.
+    private var nodeOnQueue = false
     /// The current connection is a remote one (the viability rule applies).
     private var remoteOnQueue = false
     /// No byte for this long (or four times the worst recent round trip) is a lost connection.
@@ -1273,7 +1296,7 @@ final class StreamClient: ObservableObject {
         #if DEBUG
         // Both looks on the console, so a device shows which order iOS used (the return button's stop before
         // or after Sill comes forward) and whether the second look kept a session.
-        print("pip: Picture in Picture ended with Sill in the background: looked at again in \(PictureInPicturePolicy.endSettle) s")
+        print("pip: Picture in Picture ended with Ship in the background: looked at again in \(PictureInPicturePolicy.endSettle) s")
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + PictureInPicturePolicy.endSettle) { [weak self] in
             guard let self else { return }
@@ -1282,7 +1305,7 @@ final class StreamClient: ObservableObject {
             else {
                 #if DEBUG
                 let why = !self.connected || self.connection !== c ? "the session ended another way, or moved to another connection"
-                    : !self.appInBackground ? "Sill is in front again: the session goes on"
+                    : !self.appInBackground ? "Ship is in front again: the session goes on"
                     : "Picture in Picture is on again: the session goes on"
                 print("pip: Picture in Picture's end, looked at again: \(why)")
                 #endif
@@ -1325,7 +1348,7 @@ final class StreamClient: ObservableObject {
         appInForeground = running
         #if DEBUG
         if appInBackground, Self.pictureInPictureOn {
-            print("pip: Sill " + (running ? "runs as in the foreground: Picture in Picture keeps it running" : "is in the background"))
+            print("pip: Ship " + (running ? "runs as in the foreground: Picture in Picture keeps it running" : "is in the background"))
         }
         #endif
     }
@@ -1435,11 +1458,10 @@ final class StreamClient: ObservableObject {
             reconnectAtReturn = nil
             if !connected, reconnect == nil {
                 r.lostAt = ProcessInfo.processInfo.systemUptime
-                r.pathAtLoss = pathSignature
                 reconnect = r
                 scheduleReconnectRetry()
                 #if DEBUG
-                print("pip: back in Sill: the reconnect of the session Picture in Picture's end closed starts")
+                print("pip: back in Ship: the reconnect of the session Picture in Picture's end closed starts")
                 #endif
             }
         }
@@ -1447,6 +1469,12 @@ final class StreamClient: ObservableObject {
         if var r = reconnect {
             r.rowDials = 0
             r.lastRowDialAt = nil
+            // A person who comes back wants their Mac: the time away counts for nothing, and one that ran out of time
+            // is tried afresh. A Mac that answered for good is not.
+            if r.remoteAllowed || r.ranOut {
+                r.lostAt = ProcessInfo.processInfo.systemUptime
+                (r.remoteAllowed, r.ranOut, r.remoteFailures, r.nextRemoteAt) = (true, false, 0, 0)
+            }
             reconnect = r
         }
         discoveryChanged()
@@ -1912,7 +1940,7 @@ final class StreamClient: ObservableObject {
         c.send(content: message.serialized(), completion: .contentProcessed { _ in })
         #if DEBUG
         if let hello = Wire.decode(Hello.self, from: Self.helloPayload) {
-            print("hello: sent Sill \(hello.appVersion ?? "?") (\(hello.build ?? "?")), protocol \(hello.protocol ?? 0)")
+            print("hello: sent Ship \(hello.appVersion ?? "?") (\(hello.build ?? "?")), protocol \(hello.protocol ?? 0)")
         }
         #endif
     }
@@ -2326,7 +2354,7 @@ final class StreamClient: ObservableObject {
         guard let move = moving, move.connection === c else { c.cancel(); return }   // given up meanwhile
         guard c.state == .ready else { c.cancel(); return }                          // its moveEnded follows
         guard DiscoveryPolicy.sameHost(sessionHost, host) else {
-            refuseHomeMove(c, why: "\(hostName) on the network is another launch of Sill, or another Mac")
+            refuseHomeMove(c, why: "\(hostName) on the network is another launch of Ship, or another Mac")
             return
         }
         probeMove(c, kept: kept, untilMacInfo: true, listed: .some(host))
@@ -2355,7 +2383,7 @@ final class StreamClient: ObservableObject {
             // and a kind 18 captured before this session are not enough either way.
             let why: String?
             if !DiscoveryPolicy.sameHost(sessionHost, host) {
-                why = "\(hostName) on the network is another launch of Sill, or another Mac"
+                why = "\(hostName) on the network is another launch of Ship, or another Mac"
             } else if !homeInfoChecks(macInfo) {
                 why = "the home door's kind 18 is not this Mac's, or older than this session's"
             } else {
@@ -2379,7 +2407,7 @@ final class StreamClient: ObservableObject {
                 // launch that went, and the reconnect joins the new one when that connection ends.
                 // Or another Mac of this name on the cable: a move up does not try that listing of
                 // the cable again (DiscoveryPolicy's `refusedCable`).
-                print("path: move refused: \(hostName) there is another Mac, or another launch of Sill")
+                print("path: move refused: \(hostName) there is another Mac, or another launch of Ship")
                 if move.kind == .toCable, !sessionDead { refusedCable = upListing }
             }
             c.cancel()   // moveEnded, from .cancelled
@@ -3202,8 +3230,10 @@ final class StreamClient: ObservableObject {
         // which only starts once it is `connection`.
         sendHello(on: c)
         connection = c
+        let throughNode = s.road == .node
         queue.async { [weak self] in
             self?.startMeasuring(c, remote: true)
+            self?.nodeOnQueue = throughNode
             self?.startReading(c)
         }
     }
@@ -3228,6 +3258,7 @@ final class StreamClient: ObservableObject {
     private func finishDisconnect() {
         freshPictureWait = nil
         reconnect = nil
+        launchTarget = nil
         cancelRemoteDial()
         let c = connection
         connection = nil
@@ -4295,7 +4326,7 @@ final class StreamClient: ObservableObject {
                     switch (list.hostVersion, list.protocol) {
                     case (nil, nil): print("host: no version (a Mac from before 2026-09-25)")
                     case (nil, let p?): print("host: no version, protocol \(p)")
-                    case (let v?, let p): print("host: Sill \(v), protocol \(p.map(String.init) ?? "?")")
+                    case (let v?, let p): print("host: Ship \(v), protocol \(p.map(String.init) ?? "?")")
                     }
                     #endif
                     self.moveToNetworkIfListed()
@@ -4495,6 +4526,7 @@ final class StreamClient: ObservableObject {
         lastReceivedAt = windowOpenedAt
         worstRecentRttMs = nil
         unviableSince = nil
+        nodeOnQueue = false
         remoteOnQueue = remote
         let window = DispatchSource.makeTimerSource(queue: queue)
         window.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(10))
@@ -4574,6 +4606,13 @@ final class StreamClient: ObservableObject {
         connectionLost(c)
         c.cancel()
         return false
+    }
+
+    /// This device's path, for a session through Ship's own node: no network at all is what an unviable path is to a session through the system's
+    /// tunnel. (A Mac that goes silent behind a good network ends the connection from the library's side, and the pings notice too.) On `queue`.
+    func devicePath(satisfied: Bool) {
+        guard nodeOnQueue else { return }
+        unviableSince = satisfied ? nil : (unviableSince ?? CACurrentMediaTime())
     }
 
     /// Returning to the foreground is never a loss by itself: the pings stopped while suspended, so

@@ -478,7 +478,7 @@ private struct TapArea: Shape {
 
     func path(in rect: CGRect) -> Path {
         var path = Path(rect)
-        if let card { path.addRoundedRect(in: card, cornerSize: CGSize(width: 20, height: 20), style: .continuous) }
+        if let card { path.addRoundedRect(in: card, cornerSize: CGSize(width: TourCard.radius, height: TourCard.radius), style: .continuous) }
         return path
     }
 }
@@ -504,7 +504,8 @@ private struct TourCard: View {
     @ScaledMetric(relativeTo: .subheadline) private var symbolWidth: CGFloat = 22
     @State private var appeared = false
 
-    private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+    static let radius: CGFloat = 26
+    private static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     /// The scrolling words' top, for the scroll back at each step.
     private static let wordsTop = "sill.tour.words"
 
@@ -538,11 +539,8 @@ private struct TourCard: View {
             footer
                 .padding(.top, 14)
         }
-        .padding(14)
-        .background(Self.shape.fill(Palette.bar))
-        .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.65), radius: 30, x: 0, y: 24)
-        .overlay { tail }
+        .padding(16)
+        .background { plate }
         .contentShape(Self.shape)
         .tint(Palette.accent)
         // In: from 0.94 about where its tail is, as the panel grows from its button.
@@ -688,9 +686,10 @@ private struct TourCard: View {
         Button(action: action) {
             Text(title)
                 .font(.body)
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .fixedSize()
+                .padding(.horizontal, 6)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -699,19 +698,18 @@ private struct TourCard: View {
     }
 
     private func nextButton(wide: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Button(action: next) {
+        Button(action: next) {
             Text(run.isLast ? TourPolicy.doneTitle : TourPolicy.nextTitle)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Palette.deep)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.vertical, 4)
                 .frame(minWidth: 88, minHeight: 44)
                 .frame(maxWidth: wide ? .infinity : nil)
                 .padding(.horizontal, 12)
-                .background(shape.fill(Palette.accent))
-                .contentShape(shape)
+                .background(Capsule().fill(.white))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.defaultAction)
@@ -731,7 +729,7 @@ private struct TourCard: View {
             HStack(spacing: 6) {
                 ForEach(0..<run.count, id: \.self) { i in
                     Circle()
-                        .fill(i == run.index ? Palette.accent : Palette.muted.opacity(0.4))
+                        .fill(i == run.index ? Palette.text : Palette.text.opacity(0.3))
                         .frame(width: 6, height: 6)
                 }
             }
@@ -741,64 +739,52 @@ private struct TourCard: View {
 
     // MARK: Tail
 
-    /// The tail, when the card sits where its step wants it (TourPolicy.place: never on a card
-    /// that had to grow over its targets), drawn with the card so it moves with it. Also reports
+    /// The card's glass, one piece with its tail when the card sits where its step wants it (TourPolicy.place: never on
+    /// a card that had to grow over its targets), behind the card so it moves with it. Also reports
     /// where the card is, for the dim's tap area and the console. Both come from the card's laid
     /// out height, not from its frame on screen, which the appear animation's scale changes every
     /// frame: placed again at the height it was given, a card lands where TourCardLayout put it
     /// (as tall as its words, or as the room, which place() hands back unchanged).
-    private var tail: some View {
+    private var plate: some View {
         GeometryReader { g in
             let placed = geometry.place(height: g.size.height)
-            ZStack(alignment: .topLeading) {
-                if let tail = placed.tail {
-                    TailFill(tipX: tail.x - placed.card.minX, up: tail.edge == .up)
-                        .fill(Palette.bar)
-                    TailEdge(tipX: tail.x - placed.card.minX, up: tail.edge == .up)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                }
-            }
-            .frame(width: g.size.width, height: g.size.height)
-            .preference(key: TourCardReportKey.self,
-                        value: TourCardReport(frame: placed.card, tail: placed.tail, coversTargets: placed.coversTargets))
+            Color.clear
+                .picturePlate(TourCardShape(tipX: placed.tail.map { $0.x - placed.card.minX }, up: placed.tail?.edge == .up))
+                // The glass's own frame holds the tail too, which stands outside the card's.
+                .padding(.vertical, -TourPolicy.tailSize.height)
+                .preference(key: TourCardReportKey.self,
+                            value: TourCardReport(frame: placed.card, tail: placed.tail, coversTargets: placed.coversTargets))
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 }
 
-/// The tail's fill: 16 pt at its base, 7 pt tall, over the card's border where it leaves the card.
-private struct TailFill: Shape {
-    let tipX: CGFloat
-    let up: Bool
+/// The card's outline in a rect `TourPolicy.tailSize.height` taller than the card at each end: its rounded rectangle, and
+/// the tail, 16 pt at its base and 7 tall with a rounded tip, joined to it. `tipX` nil: no tail.
+private struct TourCardShape: Shape {
+    var tipX: CGFloat?
+    var up: Bool
 
-    func path(in rect: CGRect) -> Path {
-        let half = TourPolicy.tailSize.width / 2, h = TourPolicy.tailSize.height
-        let base = up ? rect.minY + 1 : rect.maxY - 1
-        let tip = up ? rect.minY - h : rect.maxY + h
-        var path = Path()
-        path.move(to: CGPoint(x: tipX - half, y: base))
-        path.addLine(to: CGPoint(x: tipX, y: tip))
-        path.addLine(to: CGPoint(x: tipX + half, y: base))
-        path.closeSubpath()
-        return path
+    var animatableData: CGFloat {
+        get { tipX ?? 0 }
+        set { if tipX != nil { tipX = newValue } }
     }
-}
-
-/// The tail's two slanted edges, in the card border's colour.
-private struct TailEdge: Shape {
-    let tipX: CGFloat
-    let up: Bool
 
     func path(in rect: CGRect) -> Path {
-        let half = TourPolicy.tailSize.width / 2, h = TourPolicy.tailSize.height
-        let base = up ? rect.minY + 0.5 : rect.maxY - 0.5
-        let tip = up ? rect.minY - h : rect.maxY + h
-        var path = Path()
-        path.move(to: CGPoint(x: tipX - half, y: base))
-        path.addLine(to: CGPoint(x: tipX, y: tip))
-        path.addLine(to: CGPoint(x: tipX + half, y: base))
-        return path
+        let h = TourPolicy.tailSize.height, half = TourPolicy.tailSize.width / 2
+        let card = rect.insetBy(dx: 0, dy: h)
+        let body = Path(roundedRect: card, cornerRadius: TourCard.radius, style: .continuous)
+        guard let tipX else { return body }
+        let base = up ? card.minY + 1 : card.maxY - 1
+        let tip = up ? rect.minY : rect.maxY
+        let x = rect.minX + min(max(tipX, TourCard.radius), max(TourCard.radius, rect.width - TourCard.radius))
+        var tail = Path()
+        tail.move(to: CGPoint(x: x - half - 3, y: base))
+        tail.addQuadCurve(to: CGPoint(x: x, y: tip), control: CGPoint(x: x - 3, y: base + (tip - base) * 0.35))
+        tail.addQuadCurve(to: CGPoint(x: x + half + 3, y: base), control: CGPoint(x: x + 3, y: base + (tip - base) * 0.35))
+        tail.closeSubpath()
+        return body.union(tail)
     }
 }
 

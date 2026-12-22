@@ -15,7 +15,7 @@ MUTANTS = [
     ("a later note cuts the settle short (no max)", CONTROL, "    mutating func sillMoved(now: Double) {\n        sillUntil = max(sillUntil, now + Self.settle)\n",
      "    mutating func sillMoved(now: Double) {\n        sillUntil = now + Self.settle\n"),
     ("the settle's end is inside it", CONTROL, "        if now < sillUntil {", "        if now <= sillUntil {"),
-    ("the settle does not follow Sill's motion", CONTROL, "        if now < sillUntil {\n            last = p\n", "        if now < sillUntil {\n"),
+    ("the settle does not follow Ship's motion", CONTROL, "        if now < sillUntil {\n            last = p\n", "        if now < sillUntil {\n"),
     # A real move
     ("`last` moved at every read (a slow drift never hands over)", CONTROL,
      "guard hypot(p.x - from.x, p.y - from.y) >= Self.minMove else { return false }",

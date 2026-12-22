@@ -403,7 +403,7 @@ public enum QualityPreset: Int, CaseIterable, Identifiable, Sendable {
     /// The one sentence, in the Mac's Settings › Streaming footer and the device's Quality footer,
     /// on what the top presets need.
     public static var fastLinkNote: String {
-        "\(ultra.name) and \(extreme.name) need the USB cable or very fast Wi\u{2011}Fi; if the picture lags, step down."
+        "\(ultra.name) and \(extreme.name) need a fast, direct connection; if the picture lags, step down."
     }
 
     /// The label for any stored bitrate: a preset's title, or "Custom — 12 Mbps" for one set by

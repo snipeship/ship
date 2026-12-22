@@ -87,8 +87,8 @@ MUTANTS = [
     ("a card wider than the book pose's page", "let page = DuoPosture.pageWidth(screenWidth: screen.width, margin: margin, fold: fold, for: targets) ?? .infinity", "let page = CGFloat.infinity"),
     ("a card as wide as the wider page whatever its targets", "fold: fold, for: targets) ?? .infinity", "fold: fold, for: nil) ?? .infinity"),
     ("the Duo told to hold it upright", 'let turn = keysOnItsSide ? "Turn your \\(device) on its side" : "Hold your \\(device) upright"', 'let turn = "Hold your \\(device) upright"'),
-    ("the Duo's laptop card says upright", 'let subtitle = keysOnItsSide ? "On its side, Sill adds keys and a trackpad." : "Upright, Sill adds keys and a trackpad."',
-     'let subtitle = "Upright, Sill adds keys and a trackpad."'),
+    ("the Duo's laptop card says upright", 'let subtitle = keysOnItsSide ? "On its side, Ship adds keys and a trackpad." : "Upright, Ship adds keys and a trackpad."',
+     'let subtitle = "Upright, Ship adds keys and a trackpad."'),
     ("an iPhone told to turn it on its side", 'let turn = keysOnItsSide ? "Turn your \\(device) on its side" : "Hold your \\(device) upright"', 'let turn = "Turn your \\(device) on its side"'),
     ("a tail across the crease", "let noFold = fold.map { !(rect.maxY <= $0 && $0 <= t.minY) } ?? true", "let noFold = true"),
     ("a portrait tail at any distance", "let reaches = t.minY >= rect.maxY && t.minY - rect.maxY <= tailReach", "let reaches = t.minY >= rect.maxY"),
@@ -161,7 +161,7 @@ MUTANTS = [
     ("the Settings button's place on a phone as the bar's", 'let settingsHint = layout == .phone ? "The last button in the row under the picture." : "The last button in the bar."',
      'let settingsHint = "The last button in the bar."'),
     # What's New's words.
-    ("What's New without its release", 'return TourCopy(title: "What’s New in Sill \\(whatsNewRelease)"', 'return TourCopy(title: "What’s New"'),
+    ("What's New without its release", 'return TourCopy(title: "What’s New in Ship \\(whatsNewRelease)"', 'return TourCopy(title: "What’s New"'),
     ("What's New about another release", 'static let whatsNewRelease = "0.7"', 'static let whatsNewRelease = "0.6"'),
     ("What's New's hint not the Settings button's", "rows: whatsNewRows(mac: mac, device: device, voiceOver: voiceOver, features: features), hint: settingsHint)",
      'rows: whatsNewRows(mac: mac, device: device, voiceOver: voiceOver, features: features), hint: "In the bar.")'),
@@ -187,7 +187,7 @@ MUTANTS = [
     ("Touch Mode under VoiceOver", "if let trackpad = f.trackpadMode, !voiceOver {", "if let trackpad = f.trackpadMode {"),
     ("Touch Mode where it is not offered", "if let trackpad = f.trackpadMode, !voiceOver {", "if let trackpad = Optional(f.trackpadMode ?? false), !voiceOver {"),
     ("Touch Mode's Trackpad worded as Direct Touch", "            rows.append(trackpad\n", "            rows.append(false\n"),
-    ("Touch Mode not by its row's name", 'static let touchModeTitle = "Touch Mode"', 'static let touchModeTitle = "Touch mode"'),
+    ("Touch Mode not by its row's name", 'static let touchModeTitle = "Touch mode"', 'static let touchModeTitle = "Touch mode"'),
     ("Hold to Lock on worded as off", "switch (f.holdToLock, voiceOver) {", "switch (false, voiceOver) {"),
     ("Hold to Lock's hold under VoiceOver", "switch (f.holdToLock, voiceOver) {", "switch (f.holdToLock, false) {"),
     ("Hold to Lock on unless set", "    var holdToLock = false\n", "    var holdToLock = true\n"),
@@ -202,7 +202,7 @@ MUTANTS = [
     ("Send Files where the session cannot send", "if room > 0, f.files {", "if room > 0 {"),
     ("Send Files past five", "if room > 0, f.files {", "if f.files {"),
     ("Start Recording not by its button's name", 'static let startRecordingTitle = "Start Recording"', 'static let startRecordingTitle = "Record"'),
-    ("Sill for Mac's Devices tab misnamed", 'static let macDevicesTab = "Devices"', 'static let macDevicesTab = "Device"'),
+    ("Ship for Mac's Devices tab misnamed", 'static let macDevicesTab = "Devices"', 'static let macDevicesTab = "Device"'),
 ]
 # Larger Picture only while a window streams (Noah, 2026-10-15): the rule is PhonePortraitLayout's
 # (compiled into this check), and the tour's targets, words and places follow it. Each of these

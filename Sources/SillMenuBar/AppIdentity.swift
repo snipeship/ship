@@ -85,7 +85,7 @@ enum AppIdentity {
         } else {
             why = "its bundle says \(f.bundleIdentifier ?? sill)"
         }
-        return "Running from \(f.bundlePath), which is not a .app, as Sill.app itself (\(why)): it takes no test hook."
+        return "Running from \(f.bundlePath), which is not a .app, as Ship.app itself (\(why)): it takes no test hook."
     }
 }
 

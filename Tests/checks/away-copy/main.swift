@@ -4,7 +4,8 @@
 //   swiftc -O iOSClient/AwayCopy.swift Sources/StreamProtocol/HostSettings.swift \
 //     Tests/checks/away-copy/main.swift -o .build/checks/away-copy/check && .build/checks/away-copy/check
 //
-// What it checks: the panel header's away line and what VoiceOver adds; the footnote's three forms;
+// What it checks: a quality with its rate and the round trip in a word; the footnote, only where the
+// Mac keeps two qualities;
 // the link's callout, first match wins, its button's title, spoken label and change; that stalled
 // shows nothing; the old round-trip callout only for a Mac without `away`; the stream screen's line;
 // and LinkLine: shown on arrival, gone 2 s after the report clears, kept through a quick flip, hidden
@@ -29,31 +30,31 @@ func link(_ state: String = LinkReport.behind, bitrate: Int = 40_000_000, sugges
     LinkReport(state: state, withheldPerSecond: 52, bitrate: bitrate, carriedKbps: 6_400, suggestedBitrate: suggested, suggestedCaptureScale: scale)
 }
 
-// MARK: The header
+// MARK: The rows
 
-check(AwayCopy.headerLine(nil) == nil, "no away (an older Mac): no line")
-check(AwayCopy.headerLine(away(this: false, run: true)) == nil, "at home: no line")
-eq(AwayCopy.headerLine(away())?.text, "Away: Low\(nb)·\(nb)Standard", "away and running")
-eq(AwayCopy.headerLine(away())?.spoken, ", away quality, Low, Standard", "…spoken")
-eq(AwayCopy.headerLine(away(run: false))?.text, "Home quality: Pro\(nb)·\(nb)Retina (a device at home is connected)", "away while a device at home is connected")
-eq(AwayCopy.headerLine(away(run: false))?.spoken, ", home quality, Pro, Retina, because a device at home is connected", "…spoken")
-eq(AwayCopy.headerLine(away(away: (12_000_000, 2)))?.text, "Away: 12\(nb)Mbps\(nb)·\(nb)Retina", "a hand-set away bitrate by its rate, kept whole")
-eq(AwayCopy.headerLine(away(away: (12_000_000, 2)))?.spoken, ", away quality, 12 megabits per second, Retina", "…spoken in words")
+eq([4_000_000, 15_000_000, 40_000_000].map(AwayCopy.quality), ["Low, 4\(nb)Mbps", "Balanced, 15\(nb)Mbps", "Pro, 40\(nb)Mbps"], "a quality with its rate")
+check(QualityPreset.allCases.allSatisfy { AwayCopy.quality($0.rawValue).hasPrefix($0.name + ", ") }, "…every preset by its name")
+eq(AwayCopy.quality(12_000_000), "Custom, 12\(nb)Mbps", "…a rate set by hand on the Mac")
+eq([0, 34, 35, 99, 100, 900].map { AwayCopy.response(ms: $0) },
+   ["Quick, 0\(nb)ms", "Quick, 34\(nb)ms", "Good, 35\(nb)ms", "Good, 99\(nb)ms", "Slow, 100\(nb)ms", "Slow, 900\(nb)ms"], "the round trip in a word")
+eq(AwayCopy.response(ms: nil), "Measuring…", "…before any answer")
+eq(AwayCopy.title(12_000_000, 2), "12 Mbps and Retina", "a hand-set quality with its resolution, by its rate")
+eq(AwayCopy.spoken(12_000_000, 2), "12 megabits per second and Retina", "…spoken in words")
+eq(AwayCopy.title(4_000_000, 1), "Low and Standard", "a preset's")
 
 // MARK: The footnote
 
-eq(AwayCopy.footnote(away(), mac: "Mac mini", remoteAccessOn: true),
-   "Away from home, Mac mini streams at what you choose here and keeps it for next time. At home it goes back to Pro\(nb)·\(nb)Retina.",
-   "away and running")
-eq(AwayCopy.footnote(away(run: false), mac: "Mac mini", remoteAccessOn: true),
-   "A device at home is connected, so Mac mini streams at its home quality, Pro\(nb)·\(nb)Retina. What you choose here applies once every device is away.",
+check(AwayCopy.footnote(away(home: (15_000_000, 2), away: (15_000_000, 2)), mac: "Mac mini") == nil, "one pair at home and away: nothing to say")
+check(AwayCopy.footnote(away(home: (15_000_000, 2), away: (15_000_000, 2), run: false), mac: "Mac mini") == nil, "…nor while a device at home is connected")
+eq(AwayCopy.footnote(away(), mac: "Mac mini"), "These are for the road. At home, Mac mini uses Pro and Retina.", "away and running")
+eq(AwayCopy.footnote(away(run: false), mac: "Mac mini"), "A device at home is connected, so Mac mini uses Pro and Retina until it leaves.",
    "away while a device at home is connected")
-eq(AwayCopy.footnote(away(this: false, run: false), mac: "Mac mini", remoteAccessOn: true),
-   "Away from home, Mac mini streams at Low\(nb)·\(nb)Standard.", "at home, Remote Access on")
-check(AwayCopy.footnote(away(this: false, run: false), mac: "Mac mini", remoteAccessOn: false) == nil, "at home, Remote Access off: none")
-check(AwayCopy.footnote(nil, mac: "Mac mini", remoteAccessOn: true) == nil, "no away: none")
-eq(AwayCopy.footnote(away(this: false, run: true), mac: "Mac mini", remoteAccessOn: true),
-   "Away from home, Mac mini streams at Low\(nb)·\(nb)Standard.", "at home while the Mac says every device is away (a moment in a move): the at-home form")
+eq(AwayCopy.footnote(away(this: false, run: false), mac: "Mac mini"), "On the road, Mac mini uses Low and Standard.", "at home")
+eq(AwayCopy.footnote(away(this: false, run: true), mac: "Mac mini"), "On the road, Mac mini uses Low and Standard.",
+   "at home while the Mac says every device is away (a moment in a move): the at-home form")
+eq(AwayCopy.footnote(away(home: (15_000_000, 2), away: (15_000_000, 1)), mac: "Mac mini"), "These are for the road. At home, Mac mini uses Balanced and Retina.",
+   "a different resolution alone is said too")
+check(AwayCopy.footnote(nil, mac: "Mac mini") == nil, "no away (an older Mac): none")
 
 // MARK: The callout
 
@@ -62,37 +63,37 @@ check(AwayCopy.callout(link: link(LinkReport.stalled), away: away(), mac: "Mac m
 check(AwayCopy.callout(link: link("slowish"), away: away(), mac: "Mac mini") == nil, "a state this build does not know: no callout")
 do {
     let c = AwayCopy.callout(link: link(), away: away(), mac: "Mac mini")
-    eq(c?.text, "The link can’t carry Pro. Low\(nb)·\(nb)Standard is recommended.", "behind with a suggestion")
-    eq(c?.button?.title, "Use Low\(nb)·\(nb)Standard", "…its button")
-    eq(c?.button?.spoken, "Use Low, Standard", "…spoken")
+    eq(c?.text, "This connection can’t carry Pro.", "behind with a suggestion")
+    eq(c?.button?.title, "Use Low and Standard", "…its button")
+    eq(c?.button?.spoken, "Use Low and Standard", "…spoken")
     eq(c?.button?.change, HostSettingsChange(bitrate: 4_000_000, captureScale: 1), "…sends Low and Standard")
 }
 do {
     let c = AwayCopy.callout(link: link(bitrate: 150_000_000, suggested: 80_000_000, scale: nil), away: away(away: (150_000_000, 2)), mac: "Mac mini")
-    eq(c?.text, "The link can’t carry Extreme. Ultra is recommended.", "a suggestion that keeps the resolution names the preset alone")
+    eq(c?.text, "This connection can’t carry Extreme.", "a suggestion that keeps the resolution names the preset alone")
     eq(c?.button?.title, "Use Ultra", "…its button")
     eq(c?.button?.spoken, "Use Ultra", "…spoken")
     eq(c?.button?.change, HostSettingsChange(bitrate: 80_000_000), "…sends the bitrate alone")
 }
 do {
     let c = AwayCopy.callout(link: link(bitrate: 4_000_000, suggested: 4_000_000, scale: 1), away: away(away: (4_000_000, 2)), mac: "Mac mini")
-    eq(c?.text, "The link can’t carry Low. Low\(nb)·\(nb)Standard is recommended.", "Low · Retina: the same bitrate at Standard")
+    eq(c?.text, "This connection can’t carry Low.", "Low and Retina: the same bitrate at Standard")
     eq(c?.button?.change, HostSettingsChange(bitrate: 4_000_000, captureScale: 1), "…sends both (the ledger sends only what differs)")
 }
 do {
     let c = AwayCopy.callout(link: link(bitrate: 4_000_000, suggested: nil, scale: nil), away: away(), mac: "Mac mini")
-    eq(c?.text, "The link to Mac mini is too slow for a steady picture, even at Low.", "nothing lower")
+    eq(c?.text, "This connection is too slow for a steady picture, even at Low.", "nothing lower")
     check(c?.button == nil, "…no button")
 }
 do {
     let c = AwayCopy.callout(link: link(), away: away(run: false), mac: "Mac mini")
-    eq(c?.text, "The link can’t carry Pro, which Mac mini keeps while a device at home is connected.",
+    eq(c?.text, "This connection can’t carry Pro, which Mac mini keeps while a device at home is connected.",
        "away while a device at home is connected, first even with a suggestion")
     check(c?.button == nil, "…no button: nothing here would change it")
 }
 do {
     let c = AwayCopy.callout(link: link(), away: nil, mac: "Mac mini")
-    eq(c?.text, "The link can’t carry Pro. Low\(nb)·\(nb)Standard is recommended.", "at home or from a host without away: the suggestion")
+    eq(c?.text, "This connection can’t carry Pro.", "at home or from a host without away: the suggestion")
     let home = AwayCopy.callout(link: link(bitrate: 150_000_000, suggested: 80_000_000, scale: nil), away: away(this: false, run: false), mac: "Mac mini")
     eq(home?.button?.title, "Use Ultra", "at home the button lowers the home quality, as a menu click would")
 }

@@ -4,7 +4,9 @@
 //
 //   Tests/checks/away-quality/build.sh . .build/checks/away-quality/check && .build/checks/away-quality/check
 //
-// What it checks: `standard` starts away at Low · Standard; `validated()` bounds the away pair as the
+// What it checks: `standard` has one quality for every connection, Balanced · Retina, and no separate away
+// value; one a person chose before is kept and used away (`separate` below); `quality` and `resolution` read
+// what a device's stream runs at, and set it for every connection; `validated()` bounds the away pair as the
 // home one; `changes(to:)` names the away pair's changes as the log does ("away bitrate 4 → 15 Mbps
 // per 60 fps", "away points → Retina"); `effective(away:)`; a device's state shows the pair its
 // connection controls, and a change from away lands on the away pair and never on the home one, the
@@ -24,13 +26,52 @@ func check(_ ok: Bool, _ what: String) {
 func eq<T: Equatable>(_ a: T, _ b: T, _ what: String) { check(a == b, "\(what): \(a)" + (a == b ? "" : " (want \(b))")) }
 
 let standard = HostConfig.standard
+/// A Mac whose user, or a device of theirs, once chose Low · Standard for away: the values are kept.
+let separate: HostConfig = {
+    var c = HostConfig.standard
+    c.awayBitrate = 4_000_000; c.awayCaptureScale = 1
+    return c
+}()
 
 // MARK: HostConfig
 
-eq(standard.awayBitrate, 4_000_000, "standard: away at Low")
-eq(standard.awayCaptureScale, 1, "standard: away at Standard")
-eq(standard.bitrate, 15_000_000, "standard: home at Balanced, as before")
-eq(standard.captureScale, 2, "standard: home at Retina, as before")
+eq(standard.awayBitrate, nil, "standard: no separate away bitrate")
+eq(standard.awayCaptureScale, nil, "standard: no separate away scale")
+eq(standard.bitrate, 15_000_000, "standard: Balanced")
+eq(standard.captureScale, 2, "standard: Retina")
+for config in [standard, HostConfig.app] {
+    for away in [true, false] {
+        check(config.effective(away: away) == (15_000_000, 2), "a fresh Mac streams at Balanced · Retina, \(away ? "through Tailscale" : "at home")")
+    }
+}
+check(standard.validated().awayBitrate == nil && standard.validated().awayCaptureScale == nil, "validated: no separate value stays none")
+
+// The one Quality and the one Resolution (Ship, 2026-12-21: before it, the menu's set only the home pair, which no
+// device through Tailscale ever ran at).
+do {
+    eq(standard.quality, 15_000_000, "quality: what streams")
+    eq(standard.resolution, 2, "resolution: what streams")
+    var c = standard
+    c.quality = 40_000_000
+    c.resolution = 1
+    for away in [true, false] { check(c.effective(away: away) == (40_000_000, 1), "a pick is what every connection runs at (away \(away))") }
+    check(c.awayBitrate == nil && c.awayCaptureScale == nil, "a pick makes no separate value")
+    var kept = separate
+    kept.bitrate = 40_000_000
+    eq(kept.quality, 4_000_000, "quality: a separate away value is what streams, so it is what the menu checks")
+    eq(kept.resolution, 1, "resolution: …and its scale")
+    kept.quality = 25_000_000
+    check(kept.bitrate == 25_000_000 && kept.awayBitrate == nil && kept.awayCaptureScale == 1, "a pick of Quality takes the separate bitrate's place, and leaves the scale")
+    kept.resolution = 2
+    check(kept.effective(away: true) == (25_000_000, 2) && kept.awayCaptureScale == nil, "a pick of Resolution, the separate scale's")
+    // Only one of the two chosen: the other follows the one setting.
+    var half = standard
+    half.awayBitrate = 8_000_000
+    check(half.effective(away: true) == (8_000_000, 2) && half.effective(away: false) == (15_000_000, 2), "a separate bitrate alone: Resolution as set")
+    var other = standard
+    other.awayCaptureScale = 1
+    check(other.effective(away: true) == (15_000_000, 1) && other.effective(away: false) == (15_000_000, 2), "a separate scale alone: Quality as set")
+}
 check(standard.validated() == standard, "standard is valid as it is")
 
 do {
@@ -56,28 +97,30 @@ do {
 }
 
 do {
-    var to = standard
+    var to = separate
     to.awayBitrate = 15_000_000
-    eq(standard.changes(to: to), "away bitrate 4 → 15 Mbps per 60 fps", "changes: the away bitrate")
-    to = standard
+    eq(separate.changes(to: to), "away bitrate 4 → 15 Mbps per 60 fps", "changes: the away bitrate")
+    to = separate
     to.awayCaptureScale = 2
-    eq(standard.changes(to: to), "away points → Retina", "changes: the away scale")
-    var from = standard
+    eq(separate.changes(to: to), "away points → Retina", "changes: the away scale")
+    var from = separate
     from.awayBitrate = 15_000_000
     to = from
     to.awayBitrate = 8_000_000; to.awayCaptureScale = 2
     eq(from.changes(to: to), "away bitrate 15 → 8 Mbps per 60 fps, away points → Retina", "changes: both (H9's line)")
-    to = standard
+    to = separate
     to.bitrate = 8_000_000; to.captureScale = 1; to.awayBitrate = 15_000_000; to.awayCaptureScale = 2
-    eq(standard.changes(to: to), "bitrate 15 → 8 Mbps per 60 fps, Retina → points, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina",
+    eq(separate.changes(to: to), "bitrate 15 → 8 Mbps per 60 fps, Retina → points, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina",
        "changes: the home pair, then the away pair")
-    to = standard
+    to = separate
     to.awayBitrate = 8_500_000
-    eq(standard.changes(to: to), "away bitrate 4 → 8.5 Mbps per 60 fps", "changes: a bitrate that is not whole megabits")
+    eq(separate.changes(to: to), "away bitrate 4 → 8.5 Mbps per 60 fps", "changes: a bitrate that is not whole megabits")
+    eq(separate.changes(to: standard), "away bitrate 4 Mbps → as Quality, away points → as Resolution", "changes: a separate value given up")
+    eq(standard.changes(to: separate), "away bitrate as Quality → 4 Mbps per 60 fps, away as Resolution → points", "changes: …and one set")
 }
 
 do {
-    var c = standard
+    var c = separate
     c.bitrate = 40_000_000; c.captureScale = 2
     check(c.effective(away: true) == (4_000_000, 1), "effective(away: true) is the away pair")
     check(c.effective(away: false) == (40_000_000, 2), "effective(away: false) is the home pair")
@@ -100,7 +143,7 @@ do {
                           virtualDesktop: false, virtualDesktopSize: "device", virtualDesktopHz: 0,
                           darkenWait: .short, darkenHidesPointer: true, virtualDesktopApps: true, shareFiles: true, filesFolder: nil,
                           darkenCoversDrops: true, darkenVoiceOverLocks: true, lockNotAfterUnlockHere: true, virtualDesktopWait: .short)
-    check(!made.shareClipboard, "a HostConfig made with it off has it off (as Sill.app's settings make one)")
+    check(!made.shareClipboard, "a HostConfig made with it off has it off (as Ship.app's settings make one)")
     let all = HostSettingsChange(token: 1, maxFPS: 60, bitrate: 25_000_000, captureScale: 1, prioritizeSpeed: true, virtualDisplay: true,
                                  directWireless: true)
     check(!off.applying(all).shareClipboard && !off.applyingAway(all).shareClipboard
@@ -131,7 +174,7 @@ do {
                           virtualDesktop: false, virtualDesktopSize: "device", virtualDesktopHz: 0,
                           darkenWait: .short, darkenHidesPointer: true, virtualDesktopApps: true, shareFiles: true, filesFolder: nil,
                           darkenCoversDrops: true, darkenVoiceOverLocks: true, lockNotAfterUnlockHere: true, virtualDesktopWait: .short)
-    check(!made.shareClipboardImages && made.shareClipboard, "a HostConfig made with it off has it off, Share clipboard on (as Sill.app's settings make one)")
+    check(!made.shareClipboardImages && made.shareClipboard, "a HostConfig made with it off has it off, Share clipboard on (as Ship.app's settings make one)")
     let all = HostSettingsChange(token: 1, maxFPS: 60, bitrate: 25_000_000, captureScale: 1, prioritizeSpeed: true, virtualDisplay: true,
                                  directWireless: true)
     check(!off.applying(all).shareClipboardImages && !off.applyingAway(all).shareClipboardImages
@@ -156,7 +199,7 @@ do {
                           virtualDesktop: false, virtualDesktopSize: "device", virtualDesktopHz: 0,
                           darkenWait: .short, darkenHidesPointer: true, virtualDesktopApps: true, shareFiles: false, filesFolder: "/tmp/x",
                           darkenCoversDrops: true, darkenVoiceOverLocks: true, lockNotAfterUnlockHere: true, virtualDesktopWait: .short)
-    check(made.offConsoleView, "a HostConfig made with it on has it on (as Sill.app's settings make one)")
+    check(made.offConsoleView, "a HostConfig made with it on has it on (as Ship.app's settings make one)")
     let all = HostSettingsChange(token: 1, maxFPS: 60, bitrate: 25_000_000, captureScale: 1, prioritizeSpeed: true, virtualDisplay: true,
                                  directWireless: true)
     check(on.applying(all).offConsoleView && on.applyingAway(all).offConsoleView
@@ -468,7 +511,7 @@ do {
 // Settings › Virtual Display and the CLI's --no-headless-display (Noah, 2026-11-18: a toggle wherever it makes sense), named
 // in the log's line, kept by `validated`, and never moved by a device's change.
 do {
-    check(standard.headlessDisplay && HostConfig.app.headlessDisplay, "standard and app: Sill's display for a Mac with no screen on")
+    check(standard.headlessDisplay && HostConfig.app.headlessDisplay, "standard and app: Ship's display for a Mac with no screen on")
     var off = standard
     off.headlessDisplay = false
     eq(standard.changes(to: off), "headless display on → off", "changes: the switch")
@@ -482,7 +525,7 @@ do {
                           virtualDesktop: false, virtualDesktopSize: "device", virtualDesktopHz: 0,
                           darkenWait: .short, darkenHidesPointer: true, virtualDesktopApps: true, shareFiles: true, filesFolder: nil,
                           darkenCoversDrops: true, darkenVoiceOverLocks: true, lockNotAfterUnlockHere: true, virtualDesktopWait: .short)
-    check(!made.headlessDisplay, "a HostConfig made with it off has it off (as Sill.app's settings make one)")
+    check(!made.headlessDisplay, "a HostConfig made with it off has it off (as Ship.app's settings make one)")
     let all = HostSettingsChange(token: 1, maxFPS: 60, bitrate: 25_000_000, captureScale: 1, prioritizeSpeed: true, virtualDisplay: true,
                                  directWireless: true, sendAudio: true)
     check(!off.applying(all).headlessDisplay && !off.applyingAway(all).headlessDisplay
@@ -509,7 +552,7 @@ do {
                           virtualDesktop: true, virtualDesktopSize: "1920x1080@2", virtualDesktopHz: 60,
                           darkenWait: .short, darkenHidesPointer: true, virtualDesktopApps: false, shareFiles: true, filesFolder: nil,
                           darkenCoversDrops: true, darkenVoiceOverLocks: true, lockNotAfterUnlockHere: true, virtualDesktopWait: .short)
-    check(made.virtualDesktop, "a HostConfig made with it on has it on (as Sill.app's settings make one)")
+    check(made.virtualDesktop, "a HostConfig made with it on has it on (as Ship.app's settings make one)")
     // Its size and rate, the person's choice on the Mac (Noah, 2026-11-18: "allow the user to select resolution"): the
     // device's by default in both, kept by validated when offered, anything else the device's; named in the log's line.
     check(standard.virtualDesktopSize == "device" && HostConfig.app.virtualDesktopSize == "device" && standard.virtualDesktopHz == 0
@@ -652,13 +695,13 @@ do {
 // `app` (Downloads › Sill), named in the log's line, kept by `validated`, and never moved by a device's change.
 do {
     check(standard.shareFiles && HostConfig.app.shareFiles && standard.filesFolder == nil && HostConfig.app.filesFolder == nil,
-          "standard and app: files shared, into Downloads › Sill")
+          "standard and app: files shared, into Downloads › Ship")
     var off = standard
     off.shareFiles = false
     eq(standard.changes(to: off), "share files on → off", "changes: the files' switch")
     var moved = standard
     moved.filesFolder = "/Volumes/Stick/In"
-    eq(standard.changes(to: moved), "files folder Downloads/Sill → another", "changes: the folder, never its path in the log")
+    eq(standard.changes(to: moved), "files folder Downloads/Ship → another", "changes: the folder, never its path in the log")
     check(!off.validated().shareFiles && moved.validated().filesFolder == "/Volumes/Stick/In", "validated keeps both")
     let all = HostSettingsChange(token: 1, maxFPS: 60, bitrate: 25_000_000, captureScale: 1, prioritizeSpeed: true, virtualDisplay: true,
                                  directWireless: true)
@@ -667,20 +710,25 @@ do {
 }
 
 // Sill.app's defaults (HostConfig.app, which its HostSettings registers): the CLI's with the virtual
-// display and Send Audio on (Noah, 2026-10-27); the CLI keeps both off unless --virtual-display and
-// --audio.
+// display and Send Audio on (Noah, 2026-10-27) and Remote Access on; the CLI keeps the three off unless
+// --virtual-display, --audio and --remote.
 do {
     let app = HostConfig.app
     check(!standard.virtualDisplay, "standard (the CLI): the virtual display off")
     check(!standard.sendAudio, "standard (the CLI): Send Audio off")
-    check(app.virtualDisplay, "app (Sill.app): the virtual display on")
-    check(app.sendAudio, "app (Sill.app): Send Audio on")
-    var sameButTheTwo = app
-    sameButTheTwo.virtualDisplay = standard.virtualDisplay
-    sameButTheTwo.sendAudio = standard.sendAudio
-    check(sameButTheTwo == standard, "app is standard but for the virtual display and Send Audio")
+    check(app.virtualDisplay, "app (Ship.app): the virtual display on")
+    check(app.sendAudio, "app (Ship.app): Send Audio on")
+    // The one way in is the remote door since 482423ef (2026-12-21): an app that started with it off could be
+    // reached by nothing. The CLI still opens it only with --remote.
+    check(!standard.remoteAccess, "standard (the CLI): Remote Access off")
+    check(app.remoteAccess, "app (Ship.app): Remote Access on")
+    var sameButTheThree = app
+    sameButTheThree.virtualDisplay = standard.virtualDisplay
+    sameButTheThree.sendAudio = standard.sendAudio
+    sameButTheThree.remoteAccess = standard.remoteAccess
+    check(sameButTheThree == standard, "app is standard but for the virtual display, Remote Access and Send Audio")
     check(app.validated() == app, "app is valid as it is")
-    eq(standard.changes(to: app), "virtual display off → on, send audio off → on", "changes: the two knobs that differ")
+    eq(standard.changes(to: app), "virtual display off → on, remote access off → on, send audio off → on", "changes: the three knobs that differ")
 }
 
 // Send Audio after an update (issue #419): an update keeps what its user had. Coming from 0.5.x (the
@@ -707,7 +755,7 @@ do {
 // MARK: DeviceSettings
 
 do {
-    var c = standard
+    var c = separate
     c.bitrate = 40_000_000; c.captureScale = 2; c.maxFPS = 60; c.prioritizeSpeed = true; c.directWireless = true
     let away = c.streamSettings(away: true)
     eq(away.bitrate, 4_000_000, "a device away sees the away bitrate")
@@ -722,7 +770,7 @@ do {
 }
 
 do {
-    var c = standard
+    var c = separate
     c.bitrate = 40_000_000; c.captureScale = 2
     let change = HostSettingsChange(token: 3, maxFPS: 60, bitrate: 15_000_000, captureScale: 2, prioritizeSpeed: true, virtualDisplay: true,
                                     directWireless: nil)
@@ -752,6 +800,29 @@ do {
     check(empty == c, "applyingAway of nothing changes nothing")
     let dw = c.applyingAway(HostSettingsChange(directWireless: true))
     check(dw.directWireless && dw.awayBitrate == 4_000_000, "applyingAway lays a shared field as applying does")
+}
+
+do {
+    // No separate away value, as on every Mac that never chose one: a device through Tailscale sees the one setting and
+    // moves it, and no away value appears.
+    var c = standard
+    c.bitrate = 40_000_000
+    let seen = c.streamSettings(away: true)
+    check(seen.bitrate == 40_000_000 && seen.captureScale == 2, "a device through Tailscale sees the one setting")
+    let picked = c.applyingAway(HostSettingsChange(maxFPS: 60, bitrate: 25_000_000, captureScale: 1))
+    check(picked.bitrate == 25_000_000 && picked.captureScale == 1 && picked.awayBitrate == nil && picked.awayCaptureScale == nil && picked.maxFPS == 60,
+          "its pick is the one setting, as a pick on the Mac")
+    var half = c
+    half.awayBitrate = 8_000_000
+    let both = half.applyingAway(HostSettingsChange(bitrate: 25_000_000, captureScale: 1))
+    check(both.awayBitrate == 25_000_000 && both.bitrate == 40_000_000 && both.captureScale == 1 && both.awayCaptureScale == nil,
+          "each lands where its stream reads it: the separate bitrate, and the one Resolution")
+    // Whatever stands, what a device is told is what runs, a value every version shows.
+    for config in [standard, separate, half, picked, both] {
+        let s = config.streamSettings(away: true), e = config.effective(away: true)
+        check(s.bitrate == e.bitrate && s.captureScale == Double(e.captureScale) && s.bitrate > 0 && [1, 2].contains(s.captureScale),
+              "a device is told what its stream runs at (\(s.bitrate), \(s.captureScale))")
+    }
 }
 
 do {
@@ -856,7 +927,10 @@ do {
 }
 
 do {
-    var c = standard
+    eq(AwayPolicy.awayLine(standard),
+       "Away from home: every connected device is away; streaming at Balanced · Retina (15 Mbps per 60 fps, Retina).",
+       "the away line with one quality for every connection")
+    var c = separate
     c.bitrate = 40_000_000
     eq(AwayPolicy.awayLine(c),
        "Away from home: every connected device is away; streaming at Low · Standard (4 Mbps per 60 fps, points). The home quality stays Pro · Retina.",

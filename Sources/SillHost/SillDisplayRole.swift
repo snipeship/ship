@@ -18,8 +18,8 @@ enum SillDisplayRole: String, CaseIterable {
     /// The name System Settings › Displays shows for it.
     var name: String {
         switch self {
-        case .stage: return "Sill"
-        case .desktop: return "Sill Desktop"
+        case .stage: return "Ship"
+        case .desktop: return "Ship Desktop"
         }
     }
 

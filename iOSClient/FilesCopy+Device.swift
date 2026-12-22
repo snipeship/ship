@@ -37,13 +37,13 @@ enum DeviceFilesCopy {
         switch offering {
         case .hidden: return nil
         case .yes, .busy:
-            return "Files and photos you send go to \(FilesCopy.defaultPlace) on \(mac), or to the folder chosen in Sill’s Settings there. They go as they are: photos and videos as originals."
+            return "Files and photos you send go to \(FilesCopy.defaultPlace) on \(mac), or to the folder chosen in Ship’s Settings there. They go as they are: photos and videos as originals."
         case .notPaired:
             return "Files go only between paired devices. Pair this \(device) with \(mac) to send files."
         case .off:
-            return "\(mac) doesn’t take files now. Turn on Share files with devices in Sill’s Settings on \(mac)."
+            return "\(mac) doesn’t take files now. Turn on Share files with devices in Ship’s Settings on \(mac)."
         case .older:
-            return "To send files, update Sill on \(mac)."
+            return "To send files, update Ship on \(mac)."
         }
     }
 
@@ -92,7 +92,7 @@ enum DeviceFilesCopy {
     /// (FilesCopy.reasonLine; one this build does not know by the Mac's own words).
     static func stopped(_ reason: String, message: String?, byPeer: Bool, name: String?, mac: String, device: String) -> String {
         if reason == folderReason {
-            return "\(name.map { "“\($0)”" } ?? "That") is a folder. Sill sends files, not folders."
+            return "\(name.map { "“\($0)”" } ?? "That") is a folder. Ship sends files, not folders."
         }
         if reason == FileReason.cancelled.rawValue {
             return byPeer ? "\(mac) stopped the transfer." : "Sending stopped."
@@ -154,8 +154,8 @@ enum DeviceFilesCopy {
 
     /// Under the receiving rows: where files from the Mac are, whether Sill asks first, and where photos go.
     static func receiveFootnote(askBefore: Bool, photos: Bool, mac: String, device: String) -> String {
-        var out = "Files from \(mac) are in the Files app, in On My \(device) › Sill."
-        out += askBefore ? " Sill asks before saving files \(mac) sends you; files you get with Get Files come at once."
+        var out = "Files from \(mac) are in the Files app, in On My \(device) › Ship."
+        out += askBefore ? " Ship asks before saving files \(mac) sends you; files you get with Get Files come at once."
                          : " Files \(mac) sends you are saved without asking."
         if photos { out += " Photos and videos from \(mac) go to your Photos library." }
         return out
@@ -169,7 +169,7 @@ enum DeviceFilesCopy {
     }
 
     /// Where they are, in this device's words, which `done` tells the Mac (`FileTransfer.place`).
-    static func place(mac: String) -> String { "Files › Sill › " + folderName(mac: mac) }
+    static func place(mac: String) -> String { "Files › Ship › " + folderName(mac: mac) }
 
     /// A photo or a video, by its cleaned name's extension (never the sender's `type`): what Save to Photos
     /// takes.
@@ -186,7 +186,7 @@ enum DeviceFilesCopy {
         case .asking: return "\(mac) wants to send you \(what(i.names)) (\(FilesCopy.size(i.total)))."
         case .receiving: return "Receiving \(what(i.names)) from \(mac)"
         case .done(let kept):
-            return kept.count == 1 ? "“\(kept[0])” from \(mac) is in Files › Sill." : "\(kept.count) files from \(mac) are in Files › Sill."
+            return kept.count == 1 ? "“\(kept[0])” from \(mac) is in Files › Ship." : "\(kept.count) files from \(mac) are in Files › Ship."
         case .stopped(let reason, let message, let byPeer, let name):
             return incomingStopped(reason, message: message, byPeer: byPeer, name: name, names: i.names, mac: mac, device: device)
         }
@@ -206,11 +206,11 @@ enum DeviceFilesCopy {
         switch FileReason(rawValue: reason) {
         case .cancelled?: return byPeer ? "\(mac) stopped the transfer." : "Receiving stopped."
         case .noRoom? where !byPeer: return "There isn’t enough room on this \(device) for \(file)."
-        case .cantSave? where !byPeer: return "Sill couldn’t save \(file) on this \(device)."
+        case .cantSave? where !byPeer: return "Ship couldn’t save \(file) on this \(device)."
         case .lost?: return "The connection to \(mac) ended before \(file) came."
         case .stalled?: return "The transfer from \(mac) stopped moving."
         case .damaged?: return "\(file) didn’t arrive whole."
-        case .background?: return "Receiving stopped when Sill left the screen."
+        case .background?: return "Receiving stopped when you left Ship."
         case .locked?: return "\(mac) locked, so the transfer stopped."
         case .off?: return "\(mac) doesn’t share files now."
         default: return FilesCopy.reasonLine(reason, mac: mac, device: device, name: name, message: message)
@@ -266,7 +266,7 @@ enum DeviceFilesCopy {
     static func photosLine(_ r: PhotosResult) -> String {
         switch r {
         case .saved(let n): return n == 1 ? "Saved to Photos." : "Saved \(n) to Photos."
-        case .denied: return "Sill can’t add to Photos. Allow it in Settings › Privacy & Security › Photos."
+        case .denied: return "Ship can’t add to Photos. Allow it in Settings › Privacy & Security › Photos."
         case .failed(let name): return "Photos couldn’t take “\(name)”."
         }
     }

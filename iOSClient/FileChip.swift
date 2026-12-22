@@ -44,11 +44,11 @@ struct FileChip: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .animation(.easeOut(duration: 0.2), value: client.fileOut?.serial)
-        .animation(.easeOut(duration: 0.2), value: client.fileOut?.isOver)
-        .animation(.easeOut(duration: 0.2), value: client.fileIn?.serial)
-        .animation(.easeOut(duration: 0.2), value: client.fileIn?.isOver)
-        .animation(.easeOut(duration: 0.2), value: client.filesShared)
+        .animation(.smooth(duration: 0.25), value: client.fileOut?.serial)
+        .animation(.smooth(duration: 0.25), value: client.fileOut?.isOver)
+        .animation(.smooth(duration: 0.25), value: client.fileIn?.serial)
+        .animation(.smooth(duration: 0.25), value: client.fileIn?.isOver)
+        .animation(.smooth(duration: 0.25), value: client.filesShared)
         .quickLookPreview($preview, in: keptURLs)
     }
 
@@ -74,7 +74,7 @@ struct FileChip: View {
         let title = DeviceFilesCopy.incomingTitle(i, mac: mac, device: StreamClient.deviceWord)
         let icon = Image(systemName: "arrow.down.doc")
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(Palette.barLabel)
             .accessibilityHidden(true)
         let words = Text(title)
             .font(.footnote.weight(.semibold))
@@ -85,10 +85,7 @@ struct FileChip: View {
                 words.lineLimit(2).truncationMode(.middle).layoutPriority(-1)
                 incomingButtons
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .padding(.vertical, 6)
-            .chipBackground()
+            .chipPlate()
             VStack(alignment: .trailing, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     icon
@@ -97,25 +94,16 @@ struct FileChip: View {
                 }
                 HStack(spacing: 8) { incomingButtons }
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 8)
-            .padding(.vertical, 10)
-            .chipBackground(corner: 20)
+            .chipPlate(stacked: true)
         }
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var incomingButtons: some View {
         Button(DeviceFilesCopy.decline) { client.declineIncoming() }
-            .font(.footnote.weight(.semibold))
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .tint(Palette.muted)
+            .buttonStyle(ChipButtonStyle())
         Button(DeviceFilesCopy.accept) { client.acceptIncoming() }
-            .font(.footnote.weight(.semibold))
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(Palette.accent)
+            .buttonStyle(ChipButtonStyle(primary: true))
     }
 
     private func incomingRunning(_ i: IncomingFiles) -> some View {
@@ -124,7 +112,7 @@ struct FileChip: View {
         return HStack(spacing: 10) {
             Image(systemName: i.phase == .picking ? "folder" : "arrow.down.doc")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.barLabel)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -135,7 +123,7 @@ struct FileChip: View {
                 if let detail {
                     Text(detail)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(Palette.barLabel)
                         .lineLimit(1)
                 }
                 if i.phase == .receiving {
@@ -149,20 +137,9 @@ struct FileChip: View {
             .accessibilityLabel(title)
             .accessibilityValue(detail ?? "")
             .accessibilityAddTraits(.updatesFrequently)
-            Button(action: { client.cancelIncoming() }) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(i.phase == .picking ? DeviceFilesCopy.cancelPickSpoken : DeviceFilesCopy.cancelReceivingSpoken)
+            ChipClose(label: i.phase == .picking ? DeviceFilesCopy.cancelPickSpoken : DeviceFilesCopy.cancelReceivingSpoken) { client.cancelIncoming() }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .chipBackground()
+        .chipPlate(lasting: true)
         .accessibilityElement(children: .contain)
     }
 
@@ -170,7 +147,7 @@ struct FileChip: View {
         let photos = i.photos
         return HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(Palette.good)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(DeviceFilesCopy.incomingTitle(i, mac: mac, device: StreamClient.deviceWord))
@@ -180,57 +157,33 @@ struct FileChip: View {
                 if let r = client.photosResult {
                     Text(DeviceFilesCopy.photosLine(r))
                         .font(.caption)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(Palette.barLabel)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .layoutPriority(-1)
             Button(DeviceFilesCopy.show) { preview = keptURLs.first }
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Palette.accent)
+                .buttonStyle(ChipButtonStyle())
             if !photos.isEmpty, client.photosResult == nil {
                 Button(DeviceFilesCopy.saveToPhotos(count: photos.count)) { client.saveToPhotos() }
-                    .font(.footnote.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .tint(Palette.accent)
+                    .buttonStyle(ChipButtonStyle(primary: true))
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .chipBackground()
+        .chipPlate()
         .accessibilityElement(children: .contain)
     }
 
     private func incomingStopped(_ i: IncomingFiles) -> some View {
         let warns = DeviceFilesCopy.incomingWarns(i)
         let title = DeviceFilesCopy.incomingTitle(i, mac: mac, device: StreamClient.deviceWord)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: warns ? "exclamationmark.triangle.fill" : "xmark.circle")
-                .foregroundStyle(warns ? Color.orange : Palette.accent)
-                .accessibilityHidden(true)
-            Text(title)
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .chipBackground()
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isStaticText)
+        return ChipNote(symbol: warns ? "exclamationmark.triangle.fill" : "xmark.circle", warning: warns, text: title)
     }
 
     private func running(_ out: OutgoingFiles) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.up.doc")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.barLabel)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(DeviceFilesCopy.title(out, mac: mac, device: StreamClient.deviceWord))
@@ -241,7 +194,7 @@ struct FileChip: View {
                 if let detail = DeviceFilesCopy.detail(out, mac: mac) {
                     Text(detail)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(Palette.barLabel)
                         .lineLimit(1)
                 }
                 if out.phase == .sending || out.phase == .finishing {
@@ -255,68 +208,32 @@ struct FileChip: View {
             .accessibilityLabel(DeviceFilesCopy.title(out, mac: mac, device: StreamClient.deviceWord))
             .accessibilityValue(DeviceFilesCopy.detail(out, mac: mac) ?? "")
             .accessibilityAddTraits(.updatesFrequently)
-            Button(action: { client.cancelFiles() }) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(DeviceFilesCopy.cancelSpoken)
+            ChipClose(label: DeviceFilesCopy.cancelSpoken) { client.cancelFiles() }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .chipBackground()
+        .chipPlate(lasting: true)
         .accessibilityElement(children: .contain)
     }
 
     private func result(_ out: OutgoingFiles) -> some View {
         let warns = DeviceFilesCopy.warns(out)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: warns ? "exclamationmark.triangle.fill" : (out.phase.isDone ? "checkmark.circle.fill" : "xmark.circle"))
-                .foregroundStyle(warns ? Color.orange : Palette.accent)
-                .accessibilityHidden(true)
-            Text(DeviceFilesCopy.title(out, mac: mac, device: StreamClient.deviceWord))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .chipBackground()
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(DeviceFilesCopy.title(out, mac: mac, device: StreamClient.deviceWord))
-        .accessibilityAddTraits(.isStaticText)
+        return ChipNote(symbol: warns ? "exclamationmark.triangle.fill" : (out.phase.isDone ? "checkmark.circle.fill" : "xmark.circle"),
+                        warning: warns, text: DeviceFilesCopy.title(out, mac: mac, device: StreamClient.deviceWord))
     }
 
     /// A shared file this session cannot send: why (the rows' footnote's words), and Cancel.
     private func blocked(_ shared: FilesShared, _ why: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Palette.signal)
                 .accessibilityHidden(true)
             Text(why)
                 .font(.footnote)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(-1)
-            Button(action: { client.cancelShared() }) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Don’t send \(DeviceFilesCopy.what(shared.names))")
+            ChipClose(label: "Don’t send \(DeviceFilesCopy.what(shared.names))") { client.cancelShared() }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .chipBackground()
+        .chipPlate()
         .accessibilityElement(children: .contain)
     }
 
@@ -324,7 +241,7 @@ struct FileChip: View {
         HStack(spacing: 10) {
             Image(systemName: "square.and.arrow.up")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.barLabel)
                 .accessibilityHidden(true)
             Text(DeviceFilesCopy.sendShared(shared.names, mac: mac))
                 .font(.footnote.weight(.semibold))
@@ -333,41 +250,11 @@ struct FileChip: View {
                 .truncationMode(.middle)
                 .layoutPriority(-1)
             Button(DeviceFilesCopy.send) { client.sendShared() }
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Palette.accent)
-            Button(action: { client.cancelShared() }) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(DeviceFilesCopy.cancel)
+                .buttonStyle(ChipButtonStyle(primary: true))
+            ChipClose(label: DeviceFilesCopy.cancel) { client.cancelShared() }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .chipBackground()
+        .chipPlate()
         .accessibilityElement(children: .contain)
-    }
-}
-
-private extension View {
-    /// The clipboard chip's capsule, its edge and its shadow; with `corner`, a rounded rectangle of that radius (a
-    /// chip of two rows, whose capsule's ends would cut into its words).
-    @ViewBuilder func chipBackground(corner: CGFloat? = nil) -> some View {
-        if let corner {
-            background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Palette.bar))
-                .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
-        } else {
-            background(Capsule(style: .continuous).fill(Palette.bar))
-                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
-        }
     }
 }
 

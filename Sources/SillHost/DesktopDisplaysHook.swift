@@ -24,7 +24,7 @@ enum DesktopDisplaysHook {
     /// The stops a test host takes, and the one line it prints at start (nil when the variable is not set).
     static func read(testHost: Bool, environment: [String: String]) -> (stops: [Stop]?, line: String?) {
         guard let raw = environment[variable], !raw.isEmpty else { return (nil, nil) }
-        guard testHost else { return (nil, "\(variable) ignored: only a --synthetic test host takes it, never Sill.app.") }
+        guard testHost else { return (nil, "\(variable) ignored: only a --synthetic test host takes it, never Ship.app.") }
         guard let stops = parse(raw) else {
             return (nil, "\(variable) ignored: it takes NAME:WxH@SCALE:HZ:X,Y entries separated by ';', the first the main display.")
         }

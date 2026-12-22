@@ -632,8 +632,23 @@ both.
   does your app implement?" The answer is "None of the algorithms mentioned
   above". The other choices are for proprietary algorithms, or standard ones
   the app implements itself instead of Apple's.
-- Look again only if Sill ever ships its own cipher code or a third-party
-  crypto library.
+- **With Tailscale's library in the build (Scripts/build-tailscale.sh), decide before the first
+  upload.** The points above hold for a build without it. The library brings WireGuard, and with it
+  algorithms that are published standards but not all in Apple's system (BLAKE2s). What Apple's pages
+  said on 2026-12-21:
+  - The key is NO only if the app, "including any third-party libraries it links against", uses no
+    encryption or only encryption exempt from the documentation requirements; otherwise YES.
+  - "An industry standard algorithm, not provided within the Apple operating system" needs a French
+    encryption declaration, and that only for an app distributed in France. No US document is asked for
+    (that is for proprietary algorithms, and the library has none).
+  - So there are two ways. Leave France out in Pricing and Availability: then no document is asked for,
+    and the key stays NO. Or offer the app in France: file the declaration with ANSSI, upload it in App
+    Store Connect, set the key to YES and add the code Apple gives back as
+    `ITSEncryptionExportComplianceCode` (and let `Scripts/release-ios.sh`, which refuses any value but
+    NO, accept it).
+  - TestFlight asks the same question of every build. Installing from Xcode on your own devices does not.
+  - The year-end report below is the owner's to check in both cases. Not legal advice.
+- Look again if Ship ever ships cipher code of its own or another crypto library.
 - Apple adds that an app with exempt encryption "might" need a year-end
   self-classification report to the U.S. government. BIS's rule of March 29,
   2021 dropped that report for mass-market end items such as application

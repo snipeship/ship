@@ -786,7 +786,7 @@ final class VirtualStage {
                 let ok = sizer.restore(p)
                 print((ok ? "Put \(p.appName) — \(p.title) back at \(Self.fmt(p.originalFrame))"
                           : "Could not put \(p.appName) — \(p.title) back at \(Self.fmt(p.originalFrame))")
-                      + ": macOS had moved it to \(listed.map(Self.fmt) ?? "?") as Sill's display went.")
+                      + ": macOS had moved it to \(listed.map(Self.fmt) ?? "?") as Ship's display went.")
                 Stats.shared.bump("vd.putBack")
                 return
             }

@@ -74,16 +74,16 @@ enum PairingProblem: Equatable {
         case .wrongCode(let left):
             // A no-break space keeps the count with its word when the line wraps ("4 / tries left").
             return "That code didn’t work. Check the code on your Mac. \(left)\u{00A0}tr\(left == 1 ? "y" : "ies") left."
-        case .notPairing(let mac): return "\(mac) isn’t pairing right now. On your Mac, choose Pair iPhone or iPad… first."
+        case .notPairing(let mac): return "\(mac) isn’t pairing right now. On your Mac, choose Pair a Device… first."
         case .stopped(let mac):
-            return "\(mac) stopped pairing after too many wrong codes. Choose Pair iPhone or iPad… on your Mac for a new code."
-        case .expired: return "This code expired. Choose Pair iPhone or iPad… on your Mac for a new one."
+            return "\(mac) stopped pairing after too many wrong codes. Choose Pair a Device… on your Mac for a new code."
+        case .expired: return "This code expired. Choose Pair a Device… on your Mac for a new one."
         case .proofFailed(let host):
             return "Pairing didn’t finish: the Mac at \(host) couldn’t show it knows the code. Pair from the same network as your Mac, or scan the code instead."
-        case .nothingAnswered(let host): return "Nothing answered at \(host). Check the address, and that Sill is open on your Mac."
-        case .notSill(let host): return "Something answered at \(host), but it isn’t Sill, or its Sill is too old to pair."
-        case .localNetwork(let host): return "To reach \(host), allow Local Network for Sill in Settings."
-        case .notALink: return "That’s not a Sill code."
+        case .nothingAnswered(let host): return "Nothing answered at \(host). Check the address, and that Ship is open on your Mac."
+        case .notSill(let host): return "Something answered at \(host), but it isn’t Ship, or it is too old to pair."
+        case .localNetwork(let host): return "To reach \(host), allow Local Network for Ship in Settings."
+        case .notALink: return "That code isn’t from Ship."
         case .noKey(let reason): return "This \(StreamClient.deviceWord) couldn’t make its key (\(reason))."
         case .homeStopped(let mac): return DiscoveryPolicy.HomeCopy.stopped(mac: mac)
         case .homeExpired(let mac): return DiscoveryPolicy.HomeCopy.expired(mac: mac)
@@ -146,7 +146,7 @@ extension StreamClient {
         setGroup(nil, for: macID)
         removePreview(for: macID)
         persistSavedMacs()
-        status = "Forgot \(name). It still lists this \(Self.deviceWord) until you remove it in Sill’s Settings on the Mac."
+        status = "Forgot \(name). It still lists this \(Self.deviceWord) until you remove it in Ship’s Settings on the Mac."
     }
 
     // MARK: Connection groups and preview pictures (ConnectionList)
@@ -304,17 +304,53 @@ extension StreamClient {
             dialSaved(first.macID, why: .launchArgument)
         }
         #endif
+        connectAtLaunch()
+    }
+
+    // MARK: Opening Ship goes to the Mac
+
+    /// This process has gone to its Mac, or was told not to: once per cold launch, whichever window came first.
+    private static var launchDone = false
+
+    /// Dials the Mac a session last ran with, as a tap on its row would (LaunchConnect). `launchTarget` says so to the home screen until it is
+    /// connected or has failed, when the status line has the reason. Any tap, pairing or link ends it.
+    private func connectAtLaunch() {
+        guard !Self.launchDone else { return }
+        Self.launchDone = true
+        let d = UserDefaults.standard
+        #if DEBUG
+        // A harness run says itself what to dial or show.
+        if ["SillPairURL", "SillPairCode", "SillDialSaved", "SillConnect", "SillLayout", "SillTailnet"].contains(where: { d.object(forKey: $0) != nil }) { return }
+        #endif
+        guard let id = LaunchConnect.target(on: LaunchConnect.isOn(d), lastMac: d.string(forKey: LaunchConnect.lastMacKey),
+                                            saved: savedMacs.filter { $0.revoked != true && $0.newKey != true }.map(\.macID),
+                                            openedByLink: pendingLink != nil) else { return }
+        dialSaved(id, why: .launch)
+    }
+
+    /// The person chose something else: the dial that opening Ship made stops, and none is made any more.
+    func cancelLaunch() {
+        Self.launchDone = true
+        guard launchTarget != nil else { return }
+        launchTarget = nil
+        cancelRemoteDial()
+        guard session?.why == .launch, !connected else { return }
+        let c = connection
+        connection = nil
+        c?.cancel()
+        tearDown(status: Self.lookingOnNetwork, restartSearch: false)
     }
 
     // MARK: This device's path
 
-    /// Watches the device's path, to tell "the Mac blinked" from "this device left home" after a
-    /// loss (DiscoveryPolicy.remoteDialDue).
+    /// Watches the device's path: a change is a moment for the reconnect to look again, and a device with no network at all
+    /// has lost a session that runs through Ship's own node (`devicePath`).
     func startPathMonitor() {
         guard pathMonitor == nil else { return }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let signature = Self.signature(of: path)
+            self?.devicePath(satisfied: path.status == .satisfied)       // on `queue`, as the monitor is
             DispatchQueue.main.async {
                 guard let self, signature != self.pathSignature else { return }
                 self.pathSignature = signature
@@ -361,6 +397,7 @@ extension StreamClient {
             return
         }
         cancelRemoteDial()
+        launchTarget = why == .launch ? macID : nil
         if let old = connection, !connected {      // a home connection still coming up
             connection = nil
             old.cancel()
@@ -456,7 +493,7 @@ extension StreamClient {
         print("remote: \(w.candidate.key) is ready (\(route.phrase)); waiting for the window list")
         #endif
         let c = w.connection
-        adopt(c, session: Session(route: .remote(route), macID: macID, bonjourName: nil, candidate: w.candidate, why: why))
+        adopt(c, session: Session(route: .remote(route), macID: macID, bonjourName: nil, candidate: w.candidate, road: w.road, why: why))
         let deadline = DispatchWorkItem { [weak self] in
             guard let self, self.connection === c, !self.connected else { return }
             self.connectionLost(c, end: .noWindowList)
@@ -476,6 +513,8 @@ extension StreamClient {
         // The automatic reconnect's remote dial goes on with the last session's tour decision.
         sessionConnected(reconnected: s.why == .automatic)
         reconnect = nil
+        launchTarget = nil
+        if let id = s.macID { UserDefaults.standard.set(id, forKey: LaunchConnect.lastMacKey) }
         cancelHomeAsk(idleStatus: false)      // as at home (markConnected): no ask is left for the connect screen
         connected = true
         remoteRoute = r
@@ -516,7 +555,7 @@ extension StreamClient {
             default:
                 r.remoteFailures += 1
                 r.nextRemoteAt = ProcessInfo.processInfo.systemUptime + DiscoveryPolicy.remoteRetryDelay(afterFailures: r.remoteFailures)
-                status = "Reconnecting to \(name) remotely…"
+                status = RemoteDialPolicy.isThisDevices(failure) ? words : "Reconnecting to \(name) remotely…"
             }
             reconnect = r
             reconnectIfListed()
@@ -525,7 +564,8 @@ extension StreamClient {
             afterPairingWatch = nil
             pairing = .idle
             status = failure == .remoteOff ? words : "\(name) is saved. Tap it to connect."
-        case .tap, .connectRemotely, .launchArgument:
+        case .tap, .connectRemotely, .launchArgument, .launch:
+            launchTarget = nil
             status = words
         }
         discoveryChanged()
@@ -610,7 +650,7 @@ extension StreamClient {
         let name = saved.map { displayName($0.macID) } ?? hostName
         let outcome = GoodbyePolicy.outcome(nil, mac: name, device: Self.deviceWord, saved: saved != nil)
         #if DEBUG
-        print("pip: Picture in Picture ended with Sill in the background: the session ends; its reconnect waits for Sill's return")
+        print("pip: Picture in Picture ended with Ship in the background: the session ends; its reconnect waits for Ship's return")
         #endif
         connection = nil        // its close, which its state handler reports, is a stale callback from here
         c.cancel()
@@ -661,9 +701,8 @@ extension StreamClient {
         }
         #endif
         return Reconnect(macID: saved?.macID, bonjourName: bonjour, name: name,
-                         lostAt: ProcessInfo.processInfo.systemUptime, pathAtLoss: pathSignature,
+                         lostAt: ProcessInfo.processInfo.systemUptime,
                          remoteAllowed: remoteAllowed,
-                         rememberedDirect: bonjour.map { directWirelessMacs.contains($0) } ?? false,
                          afterQuit: afterQuit, openKey: openKey)
     }
 
@@ -671,8 +710,8 @@ extension StreamClient {
     /// (§7.4): the Mac's network row at once (over its cable first when it says "Wired": `dial`);
     /// its Direct row only once that has stayed Direct for `directWait` and the network last listed
     /// the Mac `networkGrace` ago or more (DiscoveryPolicy.reconnectRow: its row blinks off while its
-    /// listener is replaced, and a Mac back at home can show on awdl0 first); then, for a saved
-    /// Mac, a remote dial when DiscoveryPolicy.remoteDialDue says so, again after 2, 4, 8, then
+    /// listener is replaced, and a Mac back at home can show on awdl0 first); and at once, for a saved
+    /// Mac that no row lists, a remote dial (DiscoveryPolicy.remoteDialDue), again after 2, 4, 8, then
     /// every 10 s, and none 120 s after the loss. A row that appears while an automatic remote dial
     /// has no window list yet takes over from it; an established remote session is never moved.
     /// Unsaved Macs keep the old rule, by exact Bonjour name: two Macs can share a computer name
@@ -799,17 +838,16 @@ extension StreamClient {
         if let id = r.macID, r.remoteAllowed, savedMac(id) != nil, !dialingAutomatically {
             if now >= r.lostAt + DiscoveryPolicy.redialWindow {
                 r.remoteAllowed = false
+                r.ranOut = true
                 reconnect = r
                 status = "Stopped trying to reach \(r.name). Tap it to try again."
             } else {
-                let due = DiscoveryPolicy.remoteDialDue(listed: network != nil || direct != nil, lostAt: r.lostAt,
-                                                        networkLeftAt: savedSightings.leftAt[id], rememberedDirect: r.rememberedDirect,
-                                                        pathChangedSinceLoss: pathSignature != r.pathAtLoss, now: now)
-                if due.dial, now >= r.nextRemoteAt {
+                let due = DiscoveryPolicy.remoteDialDue(listed: network != nil || direct != nil, lostAt: r.lostAt, now: now)
+                if due, now >= r.nextRemoteAt {
                     dialSaved(id, why: .automatic)
                     return true
                 }
-                let next = due.dial ? r.nextRemoteAt : due.recheckAt
+                let next = due ? r.nextRemoteAt : nil
                 wake = [wake, next, r.lostAt + DiscoveryPolicy.redialWindow].compactMap { $0 }.min()
             }
         }
@@ -917,6 +955,7 @@ extension StreamClient {
         guard url.scheme?.lowercased() == "sill" else { return }
         switch PairLink.parse(url.absoluteString) {
         case .success(let link):
+            cancelLaunch()
             pendingLink = link
             #if DEBUG
             print("remote: a link to pair with \(link.name) is waiting for the confirmation")
@@ -948,7 +987,10 @@ extension StreamClient {
         case .failure(.zone): pairing = .failed(.zone); return
         case .failure: pairing = .failed(.address); return
         }
-        guard Tailscale.isDevice(address.host) else { pairing = .failed(.address); return }
+        // By name, or by Tailscale's IPv6, only through Ship's own node (RemoteDialPolicy.steps).
+        guard Tailscale.isDevice(address.host) || (TailnetLibrary.shared.forDial == .up && RemoteDialPolicy.nodeReaches(address.host)) else {
+            pairing = .failed(.address); return
+        }
         switch PairingCode.check(codeText) {
         case .failure(.length): pairing = .failed(.codeLength)
         case .failure(.typo): pairing = .failed(.codeTypo)
@@ -1012,8 +1054,16 @@ extension StreamClient {
     private func startPairing(candidates: [RemoteDialPolicy.Candidate], pin: Data?, key: @escaping (Data) -> SymmetricKey?,
                               method: String, macName: String?, port: Int, addresses: [MacAddress], typed: MacAddress?,
                               overlay: Bool, scannedSecret: Data?, busyRetried: Bool) {
-        guard Tailscale.localTunnel() != nil else {
-            pairing = .failed(.macSaid("Connect this device to Tailscale, then try pairing again."))
+        cancelLaunch()
+        let node = TailnetLibrary.shared.forDial
+        guard Tailscale.localTunnel() != nil || node == .up else {
+            let words: String
+            switch RemoteDialPolicy.noRoad(node) {
+            case .signInAgain: words = "Sign in to Tailscale again on this \(Self.deviceWord), then try pairing again."
+            case .needsApproval: words = "An admin of your tailnet has to approve this \(Self.deviceWord). Then try pairing again."
+            default: words = "Connect this \(Self.deviceWord) to Tailscale, then try pairing again."
+            }
+            pairing = .failed(.macSaid(words))
             return
         }
         lastScannedSecret = scannedSecret
@@ -1070,12 +1120,15 @@ extension StreamClient {
                 self.pairingDial = nil
                 let host = failed.candidate?.display ?? shown
                 switch failed.failure {
-                case .refused, .revoked:
+                case .refused, .revoked, .notListening:
                     // Nothing listening (Remote Access off and no pairing window), or a door that
                     // turned the pairing away in its handshake.
                     self.pairing = .failed(.notPairing(macName ?? "The Mac at \(host)"))
                 case .notSill, .wrongMac: self.pairing = .failed(.notSill(host))
                 case .localNetwork: self.pairing = .failed(.localNetwork(host))
+                case .macOffline, .notOnTailnet, .blocked, .signInAgain, .needsApproval, .noRoad:
+                    self.pairing = .failed(.macSaid(RemoteCopy.pairingFailure(failed.failure, mac: macName ?? "The Mac at \(host)", port: failed.candidate?.port ?? port,
+                                                                              device: Self.deviceWord)))
                 default: self.pairing = .failed(.nothingAnswered(host))
                 }
             }

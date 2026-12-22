@@ -10,7 +10,7 @@ MUTANTS = [
     ("every layer from 0 down listed", "w.layer == 0 &&", "w.layer <= 0 &&"),
     ("100 points wide listed", "w.width > 100", "w.width >= 100"),
     ("100 points tall listed", "w.height > 100", "w.height >= 100"),
-    ("Sill's own windows listed", " && w.pid != ownPID", ""),
+    ("Ship's own windows listed", " && w.pid != ownPID", ""),
     ("LayerProbeParent listed",
      'if (w.title ?? "").lowercased().contains("layerprobe") { return .layerProbe }', ""),
     ("LayerProbeParent only in lower case",

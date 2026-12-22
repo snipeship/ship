@@ -4,7 +4,7 @@
 # synthetic host never reads the real pointer; the fraction and inside per geometry, a regular-mode
 # window's bounds and on-screen flag re-read off the sampling thread (after a move, at most every
 # 0.1 s, and every 2 s anyway), never waited for, a stale answer dropped and an owed one run; the
-# kind 26 each device is sent (nothing to the one driving); Sill's own motion noted before it lands;
+# kind 26 each device is sent (nothing to the one driving); Ship's own motion noted before it lands;
 # the TEST ONLY scripted pointer (SILL_TEST_POINTER_PATH: its file, its clock, a dry run's move
 # against its steps), SILL_TEST_SOFTWARE_ENCODER and SILL_TEST_NO_SCREEN, with their lines.
 # Compiled with PointerControl.swift, Stats.swift and StreamProtocol's sources as one module

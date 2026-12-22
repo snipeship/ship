@@ -217,6 +217,8 @@ Field by field, with the values and in the order App Store Connect asks: TestFli
       or Tailscale. Pairing and the camera stay: every device pairs since PR #37.
 - [ ] Export compliance (metadata §6): nothing to answer. The app's Info.plist says NO
       (`ITSAppUsesNonExemptEncryption`), so the uploaded build must not show Missing Compliance.
+      With Tailscale's library in the build, first choose between leaving France out and filing the
+      declaration (metadata §6).
 - [ ] App Review Information (metadata §7 and §8): contact, notes, the video.
 - [ ] Version Release: Manually release this version, so an approval waits for the Mac download.
 - [x] Done 2026-09-26 (PR #27): `iOSClient/SillLinks.swift` gives

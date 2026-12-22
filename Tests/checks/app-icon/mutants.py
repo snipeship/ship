@@ -1,6 +1,6 @@
 """Mutants of the app icon choice: one-line changes of AppIconChoice.swift (iOSClient), each compiled with the
 check (main.swift), and changes of the wiring the check reads (the project's icon settings, the documents, the
-previews, Sill for Mac's icon) made in a copy of those files, which the unchanged check is pointed at. Every one
+previews, Ship for Mac's icon) made in a copy of those files, which the unchanged check is pointed at. Every one
 must make the check fail. usage: mutants.py"""
 import os, shutil, subprocess, sys, tempfile
 SP = os.path.dirname(os.path.abspath(__file__))
@@ -10,15 +10,15 @@ os.makedirs(OUT, exist_ok=True)
 SRC = os.path.join(ROOT, "iOSClient/AppIconChoice.swift")
 orig = open(SRC).read()
 
-NIL_AUTHORS = ("        case .original, .ipadDesktop, .laptopFold, .glassPhone, .retroBlue, .retroSunshine, .houseplant,\n"
-               "             .pointAndTouch: return nil")
+NIL_AUTHORS = ("        case .original, .classic, .ipadDesktop, .laptopFold, .glassPhone, .retroBlue, .retroSunshine,\n"
+               "             .houseplant, .pointAndTouch: return nil")
 SOURCE = [
     # The choices.
     ("C1 a new install shows the community's", "static let standard = AppIconChoice.original", "static let standard = AppIconChoice.community"),
-    ("C2 the community's first in Settings", "    case original\n    case community\n", "    case community\n    case original\n"),
-    ("C3 the original's document under another name", 'case .original: return "AppIcon"', 'case .original: return "AppIconOriginal"'),
+    ("C2 the classic first in Settings", "    case original\n    case classic\n", "    case classic\n    case original\n"),
+    ("C3 the porthole's document under another name", 'case .original: return "AppIcon"', 'case .original: return "AppIconPorthole"'),
     ("C4 the community's name misspelt (setAlternateIconName would fail)", 'case .community: return "AppIconCommunity"', 'case .community: return "AppIconcommunity"'),
-    ("C5 the original asked for by name, not as the primary", "var alternateIconName: String? { self == Self.standard ? nil : iconName }",
+    ("C5 the porthole asked for by name, not as the primary", "var alternateIconName: String? { self == Self.standard ? nil : iconName }",
      "var alternateIconName: String? { iconName }"),
     ("C6 the alternates asked for as the primary", "var alternateIconName: String? { self == Self.standard ? nil : iconName }",
      "var alternateIconName: String? { self != Self.standard ? nil : iconName }"),
@@ -28,13 +28,14 @@ SOURCE = [
      'case .windowsill: return "AppIconWindowSill"'),
     ("C10 the windowsill before grub-basket's second in Settings", "    case community2\n    case windowsill\n", "    case windowsill\n    case community2\n"),
     ("C11 grub-basket's second under the first's name", 'case .community2: return "AppIconCommunity2"', 'case .community2: return "AppIconCommunity"'),
-    ("C12 Sill Blue's name misspelt", 'case .retroBlue: return "AppIconRetroBlue"', 'case .retroBlue: return "AppIconRetroblue"'),
+    ("C12 Classic Blue's name misspelt", 'case .retroBlue: return "AppIconRetroBlue"', 'case .retroBlue: return "AppIconRetroblue"'),
     ("C13 Houseplant among the Retro icons in the project's order", "    case retroSunshine\n    case houseplant\n", "    case houseplant\n    case retroSunshine\n"),
     ("C14 Houseplant's name iPad Desktop's but for its case (one folder on a Mac's disk)", 'case .houseplant: return "AppIconHouseplant"',
      'case .houseplant: return "AppIconipaddesktop"'),
+    ("C15 the classic's name misspelt (setAlternateIconName would fail)", 'case .classic: return "AppIconClassic"', 'case .classic: return "AppIconclassic"'),
     # The categories.
     ("K1 Devices before Community", "        case community\n        case devices\n", "        case devices\n        case community\n"),
-    ("K2 the original filed under Community", "case .original: return .sill", "case .original: return .community"),
+    ("K2 Ship's icons filed under Community", "case .original, .classic: return .sill", "case .original, .classic: return .community"),
     ("K3 the windowsill filed under Playful", "case .community, .community2, .windowsill: return .community",
      "case .community, .community2: return .community\n        case .windowsill: return .playful"),
     ("K4 Retro called Classic", 'case .retro: return "Retro"', 'case .retro: return "Classic"'),
@@ -50,7 +51,7 @@ SOURCE = [
     ("W1 grub-basket's designs without their author", 'case .community, .community2: return "grub-basket"', "case .community, .community2: return nil"),
     ("W2 the author's login misspelt", 'case .community, .community2: return "grub-basket"', 'case .community, .community2: return "grubbasket"'),
     ("W3 the credit with an at sign", 'var credit: String? { author.map { "by \\($0)" } }', 'var credit: String? { author.map { "by @\\($0)" } }'),
-    ("W4 the original called Default", 'case .original: return "Original"', 'case .original: return "Default"'),
+    ("W4 the porthole called Default", 'case .original: return "Porthole"', 'case .original: return "Default"'),
     ("W5 the first community icon called Community, its category's word", 'case .community: return "Lifted"', 'case .community: return "Community"'),
     ("W6 VoiceOver without the credit", 'var spoken: String { "\\(title) icon" + (credit.map { ", \\($0)" } ?? "") }', 'var spoken: String { "\\(title) icon" }'),
     ("W7 VoiceOver without \"icon\"", 'var spoken: String { "\\(title) icon" + (credit.map { ", \\($0)" } ?? "") }',
@@ -59,9 +60,9 @@ SOURCE = [
     ("W9 the footnote without the device's word", "this \\(device)’s Home Screen", "this device’s Home Screen"),
     ("W10 the footnote without the way back",
      " You can switch back to \\(AppIconChoice.standard.title) here whenever you’re connected to a Mac.", ""),
-    ("W11 the hints the wrong way round", 'selected ? "Sill’s icon now." : "Changes Sill’s icon on the Home Screen to this one."',
-     'selected ? "Changes Sill’s icon on the Home Screen to this one." : "Sill’s icon now."'),
-    ("W12 the refusal silent", 'static let failed = "Sill’s icon didn’t change. Try again in a moment."', 'static let failed = ""'),
+    ("W11 the hints the wrong way round", 'selected ? "Ship’s icon now." : "Changes Ship’s icon on the Home Screen to this one."',
+     'selected ? "Changes Ship’s icon on the Home Screen to this one." : "Ship’s icon now."'),
+    ("W12 the refusal silent", 'static let failed = "Ship’s icon didn’t change. Try again in a moment."', 'static let failed = ""'),
     ("W13 a straight apostrophe in the footnote", "this \\(device)’s Home Screen", "this \\(device)'s Home Screen"),
     ("W14 the footnote promising the way back always (Settings is only a session's)",
      " You can switch back to \\(AppIconChoice.standard.title) here whenever you’re connected to a Mac.",
@@ -69,8 +70,8 @@ SOURCE = [
     ("W15 the footnote's way back without its Mac", "here whenever you’re connected to a Mac.", "here."),
     ("W16 the windowsill's author left out", 'case .windowsill: return "joannou"', "case .windowsill: return nil"),
     ("W17 the windowsill called Cat", 'case .windowsill: return "Windowsill"', 'case .windowsill: return "Cat"'),
-    ("W18 one of Sill's own credited to someone", NIL_AUTHORS,
-     NIL_AUTHORS.replace(" .houseplant,", "") + '\n        case .houseplant: return "noah"'),
+    ("W18 one of Ship's own credited to someone", NIL_AUTHORS,
+     NIL_AUTHORS.replace(".houseplant, ", "") + '\n        case .houseplant: return "noah"'),
     ("W19 Sunshine called Retro, its category's word", 'case .retroSunshine: return "Sunshine"', 'case .retroSunshine: return "Retro"'),
     ("W20 Mac in Hand called Lifted too", 'case .community2: return "Mac in Hand"', 'case .community2: return "Lifted"'),
     # Which icon shows.
@@ -84,7 +85,7 @@ SOURCE = [
     ("S5 a name matched with its white space trimmed", "return allCases.first { $0.alternateIconName == name } ?? standard",
      "return allCases.first { $0.alternateIconName == name.trimmingCharacters(in: .whitespacesAndNewlines) } ?? standard"),
     # What a tap asks.
-    ("R1 judged against the choice it reads as (Original never clears an unknown name)",
+    ("R1 judged against the choice it reads as (Porthole never clears an unknown name)",
      "choice.alternateIconName == name ? .none : .set(choice.alternateIconName)",
      "choice == current(alternateIconName: name) ? .none : .set(choice.alternateIconName)"),
     ("R2 always asks (an alert for the icon already set)", "choice.alternateIconName == name ? .none : .set(choice.alternateIconName)",
@@ -98,7 +99,7 @@ SOURCE = [
 ]
 
 PBX = "iOSClient/Sill.xcodeproj/project.pbxproj"
-ALTS = ('ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconCommunity AppIconCommunity2 AppIconWindowsill AppIconIPadDesktop '
+ALTS = ('ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconClassic AppIconCommunity AppIconCommunity2 AppIconWindowsill AppIconIPadDesktop '
         'AppIconLaptopFold AppIconGlassPhone AppIconRetroBlue AppIconRetroSunshine AppIconHouseplant AppIconPointAndTouch";')
 XC = "iOSClient/Assets.xcassets"
 # Changes of the wiring: (name, file, old, new, found) for a text change, `old` found that many times in the file and
@@ -111,7 +112,7 @@ WIRING = [
     ("P4 every icon set included instead", PBX, "\t\t\t\t" + ALTS + "\n", "\t\t\t\tASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;\n", -2),
     ("P5 another primary icon", PBX, "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;", "ASSETCATALOG_COMPILER_APPICON_NAME = AppIconCommunity;", 2),
     ("P6 the community's document not a resource", PBX, "\t\t\t\tA1000001000000000000A1C1 /* AppIconCommunity.icon in Resources */,\n", "", 1),
-    ("P7 the original's document a plain folder", PBX, "lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon;",
+    ("P7 the porthole's document a plain folder", PBX, "lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon;",
      "lastKnownFileType = folder; name = AppIcon.icon;", 1),
     ("P8 the community's document at another path", PBX, "path = ../Packaging/AppIconCommunity.icon;", "path = ../design/AppIconCommunity.icon;", 1),
     ("P9 the windowsill left out of the alternates", PBX, ALTS, ALTS.replace(" AppIconWindowsill", ""), -2),
@@ -123,31 +124,31 @@ WIRING = [
     ("P13 Houseplant's document not in the project", PBX,
      "\t\tA1000001000000000000F1CB /* AppIconHouseplant.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; "
      "name = AppIconHouseplant.icon; path = ../Packaging/AppIconHouseplant.icon; sourceTree = SOURCE_ROOT; };\n", "", 1),
-    ("D1 a layer of the original missing", "Packaging/AppIcon.icon/Assets/ipad.svg", None, None, 0),
+    ("D1 a layer of the porthole missing", "Packaging/AppIcon.icon/Assets/rim.svg", None, None, 0),
     ("D2 a layer of the community's missing", "Packaging/AppIconCommunity.icon/Assets/island.svg", None, None, 0),
     ("D3 the community's document without its icon.json", "Packaging/AppIconCommunity.icon/icon.json", None, None, 0),
-    ("D4 the original's icon.json not JSON", "Packaging/AppIcon.icon/icon.json", '"groups" : [', '"groups" : [[', 1),
-    ("D5 a layer naming no picture", "Packaging/AppIcon.icon/icon.json", '"image-name" : "window.svg",\n', "", 1),
+    ("D4 the classic's icon.json not JSON", "Packaging/AppIconClassic.icon/icon.json", '"groups" : [', '"groups" : [[', 1),
+    ("D5 a layer naming no picture", "Packaging/AppIconClassic.icon/icon.json", '"image-name" : "window.svg",\n', "", 1),
     ("D6 a layer of the windowsill's missing", "Packaging/AppIconWindowsill.icon/Assets/sill.svg", None, None, 0),
     ("D7 a layer of Sunshine's missing", "Packaging/AppIconRetroSunshine.icon/Assets/cabinet.svg", None, None, 0),
     ("D8 a document no choice names, left in Packaging", "Packaging/AppIconRetroHomage.icon/icon.json", "", '{"groups":[]}', None),
     ("D9 grub-basket's second design's document missing", "Packaging/AppIconCommunity2.icon", None, None, 0),
     ("A1 the old icon set back beside the document", XC + "/AppIcon.appiconset/Contents.json", "", '{"images":[]}', None),
     ("A2 the community's preview missing", XC + "/AppIconCommunityPreview.imageset", None, None, 0),
-    ("A3 the original's preview naming a picture that is not there", XC + "/AppIconPreview.imageset/Contents.json",
+    ("A3 the porthole's preview naming a picture that is not there", XC + "/AppIconPreview.imageset/Contents.json",
      '"filename" : "AppIconPreview.png"', '"filename" : "AppIconPreview@3x.png"', 1),
     ("A4 the windowsill's preview missing", XC + "/AppIconWindowsillPreview.imageset", None, None, 0),
     ("A5 Glass Phone's preview missing", XC + "/AppIconGlassPhonePreview.imageset", None, None, 0),
     ("A6 a preview at 16 bits a channel (twice the bytes)", XC + "/AppIconPreview.imageset/AppIconPreview.png", 24, 16, "byte"),
     ("A7 a preview 1056 pixels wide", XC + "/AppIconHouseplantPreview.imageset/AppIconHouseplantPreview.png", 18, 4, "byte"),
     ("A8 a preview of an icon no choice names", XC + "/AppIconRetroHomagePreview.imageset/Contents.json", "", '{"images":[]}', None),
-    ("M1 Sill for Mac's icon another", "Packaging/Info.plist", "<key>CFBundleIconName</key>\n\t<string>AppIcon</string>",
+    ("M1 Ship for Mac's icon another", "Packaging/Info.plist", "<key>CFBundleIconName</key>\n\t<string>AppIcon</string>",
      "<key>CFBundleIconName</key>\n\t<string>AppIconCommunity</string>", 1),
-    ("M2 make-app.sh compiling the community's for Sill for Mac", "Scripts/make-app.sh", 'doc="$PWD/Packaging/AppIcon.icon"',
+    ("M2 make-app.sh compiling the community's for Ship for Mac", "Scripts/make-app.sh", 'doc="$PWD/Packaging/AppIcon.icon"',
      'doc="$PWD/Packaging/AppIconCommunity.icon"', 1),
 ]
 # What the check reads, copied for the wiring's mutants: the project, every document in Packaging, the asset
-# catalog, Sill for Mac's Info.plist and make-app.sh.
+# catalog, Ship for Mac's Info.plist and make-app.sh.
 READS = ([PBX] + sorted("Packaging/" + d for d in os.listdir(os.path.join(ROOT, "Packaging")) if d.endswith(".icon"))
          + [XC, "Packaging/Info.plist", "Scripts/make-app.sh"])
 

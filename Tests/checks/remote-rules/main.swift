@@ -20,38 +20,24 @@ check("remote rows: at once with Local Network denied", P.remoteRows(saved: save
 check("remote rows: the 3 s count from the last search start", P.remoteRows(saved: saved, listedIDs: [], now: 12, searchingSince: 10, localNetworkDenied: false).isEmpty)
 
 // MARK: Automatic remote dial timing
-func due(_ now: Double, listed: Bool = false, lost: Double = 100, left: Double? = nil, direct: Bool = false, changed: Bool = false) -> (Bool, Double?) {
-    let d = P.remoteDialDue(listed: listed, lostAt: lost, networkLeftAt: left, rememberedDirect: direct, pathChangedSinceLoss: changed, now: now)
-    return (d.dial, d.recheckAt)
-}
-check("dial due: not at 2.99 s after the loss, recheck at 3 s", due(102.99) == (false, 103))
-check("dial due: at 3 s", due(103).0)
-check("dial due: never while a row lists the Mac", !due(103, listed: true).0 && due(103, listed: true).1 == nil)
-check("dial due: a remembered Direct Mac waits 6 s", due(105.9, direct: true) == (false, 106) && due(106, direct: true).0)
-check("dial due: the network listed it 1 s before the loss: not until 10 s after that", due(103, left: 99) == (false, 109) && due(109, left: 99).0)
-check("dial due: the path changed since the loss: the grace is skipped", due(103, left: 99, changed: true).0)
-check("dial due: a network sighting long ago changes nothing", due(103, left: 50).0)
-check("dial due: stops 120 s after the loss", !due(219.9 + 0.2).0 && due(220.1).1 == nil && due(219.9).0)
+func due(_ now: Double, listed: Bool = false, lost: Double = 100) -> Bool { P.remoteDialDue(listed: listed, lostAt: lost, now: now) }
+check("dial due: at the loss, beside the search at home", due(100) && due(103))
+check("dial due: never while a row lists the Mac", !due(100, listed: true) && !due(103, listed: true))
+check("dial due: stops 120 s after the loss", due(219.9) && !due(220) && !due(220.1))
 check("retry delays 2, 4, 8, then 10 s", (1...6).map { P.remoteRetryDelay(afterFailures: $0) } == [2, 4, 8, 10, 10, 10])
 
-// A saved Mac's sightings by Mac ID, as StreamClient.recomputeMacs keeps them (savedSightings) and
-// reconnectIfListed passes them (review fix, 2026-09-25): the Mac listed at the connect and at one
-// more browser change, then no change for an hour; its row goes at 3600, another Mac's comes, and
-// the loss is seen at 3600.2. The grace counts from the moment the row went (the old input, the
-// last look while it was listed, made the dial due 3 s after the loss).
+// A saved Mac's sightings by Mac ID (savedSightings; review fix, 2026-09-25): the Mac listed at the
+// connect and at one more browser change, then no change for an hour; its row goes at 3600, another
+// Mac's comes.
 var byID = P.NetworkSightings()
 for t in [0.5, 5.1] { byID = P.sightings(byID, listed: ["A"], now: t) }
 byID = P.sightings(byID, listed: ["B"], now: 3600)
 check("sightings by Mac ID: the moment the row went, not the last look while it was listed",
       byID.leftAt == ["A": 3600] && byID.since == ["B": 3600])
-check("dial due: a Mac listed since the connect whose row went at the loss waits until 10 s after it went",
-      due(3603.2, lost: 3600.2, left: byID.leftAt["A"]) == (false, 3610) && due(3609.99, lost: 3600.2, left: byID.leftAt["A"]).0 == false
-      && due(3610, lost: 3600.2, left: byID.leftAt["A"]).0)
 byID = P.sightings(byID, listed: ["B"], now: 3605)
 check("sightings by Mac ID: still gone 5 s later: the moment it went is kept", byID.leftAt["A"] == 3600)
 byID = P.sightings(byID, listed: ["A", "B"], now: 3606)
-check("sightings by Mac ID: back on the network: listed afresh, no dial", byID.leftAt["A"] == nil && byID.since["A"] == 3606
-      && due(3606, listed: true, lost: 3600.2, left: byID.leftAt["A"]) == (false, nil))
+check("sightings by Mac ID: back on the network: listed afresh", byID.leftAt["A"] == nil && byID.since["A"] == 3606)
 
 // MARK: Dial order
 func a(_ host: String, _ kind: String, _ via: String, port: Int? = nil) -> MacAddress { MacAddress(host: host, port: port, kind: kind, via: via) }
@@ -94,13 +80,13 @@ check("pin failed: wrong Mac", R.classify(.tls(-9808), candidate: vpnC, usedTunn
 check("pin failed on a LAN address: does not count", R.classify(.tls(-9808), candidate: lanC, usedTunnel: false) == nil)
 check("the Mac refused our key: revoked", R.classify(.tlsAfterReady(-9825), candidate: vpnC, usedTunnel: true) == .revoked
       && R.classify(.tlsAfterReady(-9829), candidate: netC, usedTunnel: nil) == .revoked && R.classify(.goodbye("removed"), candidate: netC, usedTunnel: nil) == .revoked)
-check("refused, and closed before TLS", R.classify(.posix(ECONNREFUSED), candidate: netC, usedTunnel: false) == .refused
-      && R.classify(.posix(ECONNRESET), candidate: vpnC, usedTunnel: true) == .refused && R.classify(.tls(-9816), candidate: netC, usedTunnel: nil) == .refused)
+check("nothing listens on the Mac's port: not a door that refuses", R.classify(.posix(ECONNREFUSED), candidate: netC, usedTunnel: false) == .notListening)
+check("closed before TLS: refused", R.classify(.posix(ECONNRESET), candidate: vpnC, usedTunnel: true) == .refused && R.classify(.tls(-9816), candidate: netC, usedTunnel: nil) == .refused)
 check("goodbyes: remoteOff and busy", R.classify(.goodbye("remoteOff"), candidate: vpnC, usedTunnel: true) == .remoteOff && R.classify(.goodbye("busy"), candidate: vpnC, usedTunnel: true) == .busy)
 check("names: not found; a .ts.net name that does not resolve is the VPN off",
       R.classify(.dns(-65554), candidate: nameC, usedTunnel: nil) == .nameNotFound && R.classify(.dns(-65538), candidate: tsName, usedTunnel: nil) == .vpnOff)
 check("Local Network on a LAN address", R.classify(.dns(-65570), candidate: lanC, usedTunnel: false) == .localNetwork)
-check("not Sill", R.classify(.tls(-9836), candidate: netC, usedTunnel: nil) == .notSill && R.classify(.notSill, candidate: netC, usedTunnel: nil) == .notSill
+check("not Ship", R.classify(.tls(-9836), candidate: netC, usedTunnel: nil) == .notSill && R.classify(.notSill, candidate: netC, usedTunnel: nil) == .notSill
       && R.classify(.tls(-9810), candidate: vpnC, usedTunnel: true) == .notSill)
 check("silence: didn't answer; on a VPN address with no tunnel in the path, the VPN is off here",
       R.classify(.timeout, candidate: netC, usedTunnel: false) == .noAnswer && R.classify(.posix(ETIMEDOUT), candidate: vpnC, usedTunnel: false) == .vpnOff

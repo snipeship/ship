@@ -30,7 +30,7 @@ final class Reachability: @unchecked Sendable {
             guard store == nil, !stopped else { return }
             var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                                 retain: nil, release: nil, copyDescription: nil)
-            guard let s = SCDynamicStoreCreate(nil, "Sill remote access" as CFString, { _, _, info in
+            guard let s = SCDynamicStoreCreate(nil, "Ship remote access" as CFString, { _, _, info in
                 guard let info else { return }
                 Unmanaged<Reachability>.fromOpaque(info).takeUnretainedValue().changed()
             }, &context) else { return }

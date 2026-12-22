@@ -9,7 +9,8 @@ import StreamProtocol
 
 extension HostConfig {
     /// As a device sees them: the quality its connection controls in `bitrate` and `captureScale`,
-    /// the away pair for a connection the Mac counts as away (docs/remote-bundle-plan.md §4.2), the
+    /// what an away connection runs at for one the Mac counts as away (docs/remote-bundle-plan.md §4.2:
+    /// the one Quality and Resolution, or a separate away value in place of either), the
     /// home pair for any other; the other six are shared. The Virtual Desktop's switch is reported by
     /// every host from phase 2b on, the CLI without its AppKit loop too (its state then says why it
     /// cannot be made: `HostSettingsState.virtualDesktopState`), so a device shows the switch and sends
@@ -38,23 +39,23 @@ extension HostConfig {
         return c
     }
 
-    /// A change from a device away from home (docs/remote-bundle-plan.md §5.3): its Quality and
-    /// Resolution land on the away pair, never on the home one, and its other fields as `applying`
-    /// lays them. `package`: the app's hook lays such a change over its own settings with it.
+    /// A change from a device away from home (docs/remote-bundle-plan.md §5.3), which every device
+    /// through Tailscale is: its Quality and Resolution land on the value its stream runs at, a separate
+    /// away value where there is one (never on the home value under it) and else the one setting, and its
+    /// other fields as `applying` lays them. `package`: the app's hook lays such a change over its own
+    /// settings with it.
     package func applyingAway(_ change: HostSettingsChange) -> HostConfig {
         var c = self
-        if let v = change.bitrate { c.awayBitrate = v }
-        if let v = change.captureScale { c.awayCaptureScale = CGFloat(v) }
         var rest = change
-        rest.bitrate = nil
-        rest.captureScale = nil
+        if let v = change.bitrate, awayBitrate != nil { c.awayBitrate = v; rest.bitrate = nil }
+        if let v = change.captureScale, awayCaptureScale != nil { c.awayCaptureScale = CGFloat(v); rest.captureScale = nil }
         return c.applying(rest)
     }
 }
 
 /// What a device may change on this host. There is no generic "write a default": a device moves
 /// these seven knobs, to exactly the Mac menu's values, and nothing else. From a connection the Mac
-/// counts as away, its bitrate and capture scale land on the away pair (`applyingAway`): the same
+/// counts as away, its bitrate and capture scale land on what that connection runs at (`applyingAway`): the same
 /// whitelist decides both routes. Remote access, its port and
 /// internet access can never enter this whitelist: they widen who reaches the Mac, and only the
 /// Mac's own user may do that. Direct Wireless widens it too (to anyone within radio range), so only

@@ -172,7 +172,92 @@ enum RemoteDialPolicy {
         return MacAddress(host: parsed.host, port: parsed.port, kind: kind, via: via)
     }
 
+    // MARK: Roads
+
+    /// The two ways from this device to an address of the tailnet. Neither decides whom it meets there: the pinned key does,
+    /// on both alike.
+    enum Road: Equatable {
+        /// The Tailscale app's tunnel, which the system routes.
+        case system
+        /// Ship's own place on the tailnet (TailnetNode).
+        case node
+    }
+
+    /// Ship's own place on the tailnet, as a dial needs to know it.
+    enum Node: Equatable {
+        /// Not in this build, never turned on, or signed out.
+        case off
+        /// On the tailnet or coming up with its key: a dial waits for it.
+        case up
+        case needsSignIn, needsApproval
+    }
+
+    /// One attempt of a dial.
+    struct Step: Equatable {
+        let candidate: Candidate
+        let road: Road
+    }
+
+    /// The attempts of a dial, in order: each address through the Tailscale app's tunnel while that is up, then through Ship's own
+    /// node while that is. The app goes first since it is what the person set up for the whole device, and the node a second later
+    /// (`stagger`) costs nothing when the app's road works. The app's road takes plain IPv4 addresses alone (a name would be looked
+    /// up by whatever DNS the network offers). The node looks names up in the tailnet's own list, but takes them, and IPv6, only when there is no plain
+    /// address: a Mac's name and its two addresses are one device there, and three dials of it would tell no more than one.
+    static func steps(_ candidates: [Candidate], tunnel: Bool, node: Node) -> [Step] {
+        let plain = candidates.contains { !$0.remembered && Tailscale.isDevice($0.host) }
+        return candidates.flatMap { c -> [Step] in
+            (tunnel && Tailscale.isDevice(c.host) ? [Step(candidate: c, road: .system)] : [])
+                + (node == .up && nodeReaches(c.host) && (!plain || Tailscale.isDevice(c.host)) ? [Step(candidate: c, road: .node)] : [])
+        }
+    }
+
+    /// Whether Ship's own node can be asked for `host`: a device's address, or a name of the tailnet.
+    static func nodeReaches(_ host: String) -> Bool {
+        Tailscale.isDevice(host) || isTailscaleName(host) || host.lowercased().hasPrefix("fd7a:115c:a1e0:")
+    }
+
+    /// Whether a next attempt at the same address by the other road can tell anything new: not after an answer from that address
+    /// (its TLS, its refusal), which is the same by any road, and a second try of a pairing spends one of the Mac's five.
+    static func otherRoadHelps(after end: End) -> Bool {
+        switch end {
+        case .timeout, .dns: return true
+        case .posix(let e): return ![ECONNREFUSED, ECONNRESET, ECONNABORTED, EPIPE].contains(e)
+        case .tailnet(let e): return e != .refused
+        case .tls, .tlsAfterReady, .notSill, .goodbye, .noWindowList: return false
+        }
+    }
+
+    /// Why a dial with no road at all failed.
+    static func noRoad(_ node: Node) -> Failure {
+        switch node {
+        case .needsSignIn: return .signInAgain
+        case .needsApproval: return .needsApproval
+        case .off, .up: return .noRoad
+        }
+    }
+
+    /// Whether a reconnect says why it does not get through, though it goes on: something on this device, for its person to do.
+    static func isThisDevices(_ f: Failure) -> Bool { [.signInAgain, .needsApproval, .notOnTailnet, .noRoad].contains(f) }
+
     // MARK: Failures
+
+    /// Why Ship's own node could not reach an address: what the Tailscale app keeps to itself, the node says.
+    enum TailnetEnd: Equatable {
+        /// No device of the tailnet has that address or name (or the access rules hide it).
+        case unknownDevice
+        /// Tailscale lists it as offline.
+        case offline
+        /// It is there, and drops the connection.
+        case blocked
+        /// It answered: nothing listens on that port.
+        case refused
+        case timeout
+        case needsSignIn, needsApproval
+        /// The node itself did not come up in time, or stopped: nothing is known of the Mac.
+        case notRunning
+        /// Any other reason.
+        case other
+    }
 
     /// What ended one attempt (RemoteConnector reads it off Network.framework).
     enum End: Equatable {
@@ -190,16 +275,20 @@ enum RemoteDialPolicy {
         case goodbye(String)
         /// Ready, but no window list within `firstListDeadline`.
         case noWindowList
+        /// Ship's own node could not reach it.
+        case tailnet(TailnetEnd)
     }
 
     /// Why a dial failed, for the status line (§7.8), most telling first in `priority`.
     enum Failure: String, CaseIterable, Equatable {
-        case wrongMac, revoked, remoteOff, busy, refused, vpnOff, nameNotFound, localNetwork, notSill, noAnswer
+        case wrongMac, revoked, remoteOff, busy, refused, notListening, blocked, macOffline, signInAgain, needsApproval,
+             notOnTailnet, noRoad, vpnOff, nameNotFound, localNetwork, notSill, noAnswer
     }
 
     /// Wrong Mac first (the pin failed: acting on anything else would be wrong), then the Mac's own
-    /// answers, then what this device can fix, then silence.
-    static let priority: [Failure] = [.wrongMac, .revoked, .remoteOff, .busy, .refused, .vpnOff, .nameNotFound, .localNetwork, .notSill, .noAnswer]
+    /// answers, then what the tailnet says of it, then what this device can fix, then silence.
+    static let priority: [Failure] = [.wrongMac, .revoked, .remoteOff, .busy, .refused, .notListening, .blocked, .macOffline,
+                                      .signInAgain, .needsApproval, .notOnTailnet, .noRoad, .vpnOff, .nameNotFound, .localNetwork, .notSill, .noAnswer]
 
     static func worst(_ failures: [Failure]) -> Failure? {
         priority.first { failures.contains($0) }
@@ -232,7 +321,7 @@ enum RemoteDialPolicy {
         if candidate.remembered {
             switch end {
             case .tls(-9825), .tls(-9829), .tls(-9816), .tls(-9806): break
-            case .tls, .dns: return nil
+            case .tls, .dns, .tailnet(.unknownDevice): return nil
             default: break
             }
         }
@@ -245,9 +334,19 @@ enum RemoteDialPolicy {
         case .goodbye(Goodbye.busy): return .busy
         case .goodbye(Goodbye.internetOff): return .refused
         case .goodbye: return .refused
+        // The Mac is on and nothing listens there: Ship is not open, or its Remote Access is off. The answer is its system's, which
+        // knows no more, so the words name both.
+        case .posix(ECONNREFUSED), .tailnet(.refused): return .notListening
+        case .tailnet(.unknownDevice): return .notOnTailnet
+        case .tailnet(.offline): return .macOffline
+        case .tailnet(.blocked): return .blocked
+        case .tailnet(.needsSignIn): return .signInAgain
+        case .tailnet(.needsApproval): return .needsApproval
+        case .tailnet(.notRunning): return .noRoad
+        case .tailnet(.timeout), .tailnet(.other): return .noAnswer
         // The Mac closed it before or during TLS: over its limits, a source it holds off, or an
         // origin its internet switch refuses.
-        case .tls(-9816), .tls(-9806), .posix(ECONNREFUSED), .posix(ECONNRESET), .posix(ECONNABORTED), .posix(EPIPE):
+        case .tls(-9816), .tls(-9806), .posix(ECONNRESET), .posix(ECONNABORTED), .posix(EPIPE):
             return .refused
         case .dns(dnsNoSuchName), .dns(dnsNoSuchRecord):
             return isTailscaleName(candidate.host) ? .vpnOff : .nameNotFound
@@ -301,15 +400,29 @@ enum RemoteCopy {
         let at = candidate?.display ?? "its address"
         switch failure {
         case .wrongMac:
-            return "This isn’t the \(mac) this \(device) paired with. If Sill was set up again on it, forget it here and pair again."
+            return "This isn’t the \(mac) this \(device) paired with. If Ship was set up again on it, forget it here and pair again."
         case .revoked:
-            return "\(mac) no longer accepts this \(device). Pair it again from Sill’s Settings on the Mac."
+            return "\(mac) no longer accepts this \(device). Pair it again from Ship’s Settings on the Mac."
         case .remoteOff:
-            return "\(mac) turned off Remote Access."
+            return "\(mac) stopped letting devices connect."
         case .busy:
             return "\(mac) is already serving 8 devices."
         case .refused:
-            return "\(mac) answered, but Sill isn’t accepting remote connections there. Check that Sill is open and Remote Access is on. If you changed its port, connect at home once."
+            return "\(mac) answered, but Ship isn’t accepting connections. Check that Ship is open there and lets devices connect. If you changed its port, pair again."
+        case .notListening:
+            return "\(mac) is on, but Ship isn’t open there or isn’t letting devices connect. Open Ship on the Mac, then tap \(mac)."
+        case .blocked:
+            return "\(mac) is on your tailnet, but doesn’t let this \(device) in. Check your tailnet’s access rules and the Mac’s firewall: they have to allow port \(candidate?.port ?? 7455)."
+        case .macOffline:
+            return "Tailscale says \(mac) is offline. Wake it and check that Tailscale is on there, then tap \(mac)."
+        case .signInAgain:
+            return "Sign in to Tailscale again on this \(device), then tap \(mac)."
+        case .needsApproval:
+            return "An admin of your tailnet has to approve this \(device) before it can reach \(mac)."
+        case .notOnTailnet:
+            return "\(mac) isn’t on the tailnet this \(device) is signed in to. Sign in to the same one on both, then tap \(mac)."
+        case .noRoad:
+            return "This \(device) isn’t connected to Tailscale. Connect it, then tap \(mac)."
         case .vpnOff:
             // Either end's VPN may be the one off (#309): a lookup or a dial that fails tells the device no more.
             let name = candidate.flatMap { vpnLabel($0) } ?? "Your VPN"
@@ -319,14 +432,26 @@ enum RemoteCopy {
             return RemoteDialPolicy.isTailscaleName(host) ? "This \(device) can’t look up \(host). Is Tailscale on, here and on \(mac)?"
                                                         : "This \(device) can’t look up \(host)."
         case .localNetwork:
-            return "To reach \(at), allow Local Network for Sill in Settings."
+            return "To reach \(at), allow Local Network for Ship in Settings."
         case .notSill:
-            return "Something answered at \(at), but it isn’t Sill. Your home’s internet address may have changed."
+            return "Something answered at \(at), but it isn’t Ship. Pair with \(mac) again to update its address."
         case .noAnswer:
             if let c = candidate, c.kind == MacAddress.internet, !c.isName {
-                return "\(mac) didn’t answer at \(at). If your home’s internet address changed, connect at home once to update it, or add an address name on the Mac."
+                return "\(mac) didn’t answer at \(at). It may be asleep, or its address may have changed. If it changed, pair again."
             }
             return vpnName.map { "\(mac) didn’t answer. It may be asleep, or \($0) may be off on the Mac." } ?? "\(mac) didn’t answer. It may be asleep."
+        }
+    }
+
+    /// What the tailnet said of a Mac this device was pairing with, which has no row to tap yet.
+    static func pairingFailure(_ failure: RemoteDialPolicy.Failure, mac: String, port: Int, device: String) -> String {
+        switch failure {
+        case .macOffline: return "Tailscale says \(mac) is offline. Wake it and check that Tailscale is on there, then try again."
+        case .notOnTailnet: return "\(mac) isn’t on the tailnet this \(device) is signed in to. Sign in to the same one on both, then try again."
+        case .blocked: return "\(mac) is on your tailnet, but doesn’t let this \(device) in. Check your tailnet’s access rules and the Mac’s firewall: they have to allow port \(port)."
+        case .signInAgain: return "Sign in to Tailscale again on this \(device), then try again."
+        case .needsApproval: return "An admin of your tailnet has to approve this \(device). Then try again."
+        default: return "Connect this \(device) to Tailscale, then try again."
         }
     }
 

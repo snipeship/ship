@@ -33,6 +33,11 @@ package struct HostStatusSnapshot: Equatable {
         package var endpoint: String
         /// The device's own description, such as "iPad (iPad14,1)".
         package var name: String?
+        /// What its owner calls it on this Mac (Settings › Devices), when it is paired: what the menu says, since
+        /// `name` becomes the device's own description with its first report.
+        package var pairedName: String?
+        /// Its key's first characters, as PairedDeviceSummary.keyPrefix writes them: which paired device this is.
+        package var pairedKey: String?
         package var fps: Int?
         /// What the device measured over its last second (a current client sends the medians);
         /// -1 when that second had no sample (no frame arrived, no pong came back).
@@ -136,12 +141,12 @@ package struct HostStatusSnapshot: Equatable {
     /// Sill's own display for a Mac with no working screen, while it exists (PR #200: made when a device shows the
     /// Desktop, then kept with devices or none until a real screen has worked 2 s, its switch is turned off, the session
     /// goes off console or Sill quits): its size as it came up, its rate, and whose screen it is sized to. The card's
-    /// source row and Settings › Virtual Display say so. Nil while there is none.
+    /// source row and Settings › Streaming say so. Nil while there is none.
     package var sillDisplay: SillDisplay?
     /// The Virtual Desktop: whether this Mac can make it now and why not, and whether the Desktop shows it (phase 2b).
     package var virtualDesktop = VirtualDesktop()
     /// The guard for #380 holds (DisplayMakeGuard): Sill stopped while making a display two runs in a row, and makes none
-    /// by itself until the person chooses Try Again in Settings › Virtual Display.
+    /// by itself until the person chooses Try Again in Settings › Streaming.
     package var displayMakeHeld = false
     /// --synthetic: the Desktop is a test pattern and the host is not advertised.
     package var synthetic = false
@@ -161,12 +166,12 @@ package struct HostStatusSnapshot: Equatable {
     /// otherwise.
     package var audio: Audio?
     /// What the macOS firewall does to devices connecting to this host (FirewallRule), as last asked:
-    /// at launch, when the listener comes up, when Sill.app's menu or Settings › General opens, when a
+    /// at launch, when the listener comes up, when Sill.app's menu or Settings › Devices opens, when a
     /// device gets in while it said none could. Nil before the first answer. While it blocks them,
-    /// Settings › General shows why with the Terminal command that unblocks Sill, and the menu says
+    /// Settings › Devices shows why with the Terminal command that unblocks Sill, and the menu says
     /// "Devices Can’t Connect".
     package var firewall: FirewallRule.Verdict?
-    /// Lock this Mac when the last device leaves (PrivacyLock; docs/privacy-mode-plan.md, part 1): Settings › Devices'
+    /// Lock this Mac when the last device leaves (PrivacyLock; docs/privacy-mode-plan.md, part 1): Settings › Privacy'
     /// warning under the switch, and whether a wait runs, for Sill.app's App Nap hold.
     package var privacyLock = PrivacyLockStatus()
     /// Darken this Mac's screen (PrivacyScreen; docs/privacy-mode-plan.md, part 2): its black windows are up. Sill.app's
@@ -199,7 +204,7 @@ package struct HostStatusSnapshot: Equatable {
         package var note: String?
         package var shown = false
         /// The devices connected that say their screen, as its budget counts them (part B: VirtualDesktopBudget): Sill.app
-        /// keeps each, so Settings › Displays knows which get a chosen size as it is and which scaled.
+        /// keeps each, so Settings › Streaming knows which get a chosen size as it is and which scaled.
         package var devices: [VirtualDesktopBudget.Device] = []
         /// What this Mac's encoder carries of the chosen size and rate (`encoderFor`, "2752x2064@2:120"), for the note beside
         /// it (VirtualDesktopBudget.encoderNote); nil before it is known, and for This device and the main display's.
@@ -250,7 +255,7 @@ extension HostStatusSnapshot.Stream {
 }
 
 /// Lock this Mac when the last device leaves (PrivacyLock, PrivacyPolicy; docs/privacy-mode-plan.md, part 1), as
-/// Settings › Devices shows it and Sill.app's App Nap hold reads it.
+/// Settings › Privacy shows it and Sill.app's App Nap hold reads it.
 package struct PrivacyLockStatus: Equatable {
     /// The switch as the host runs it.
     package var on = false

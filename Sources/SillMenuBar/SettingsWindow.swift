@@ -2,35 +2,6 @@ import AppKit
 import SwiftUI
 import SillHostCore
 
-/// The Settings window's tabs, in the toolbar's order. The fourth, "Displays" since phase 2b of the Virtual Desktop (the
-/// windows' Virtual Display, the Virtual Desktop, a Mac with no screen), keeps its raw value `virtualDisplay`, so a tab
-/// saved before opens it.
-enum SettingsTab: String, CaseIterable {
-    case general, devices, streaming, virtualDisplay, permissions, remoteAccess
-
-    var title: String {
-        switch self {
-        case .general: "General"
-        case .devices: "Devices"
-        case .streaming: "Streaming"
-        case .virtualDisplay: "Displays"
-        case .permissions: "Permissions"
-        case .remoteAccess: "Remote Access"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .general: "gearshape"
-        case .devices: "ipad.and.iphone"
-        case .streaming: "play.rectangle"
-        case .virtualDisplay: "display"
-        case .permissions: "lock.shield"
-        case .remoteAccess: "globe"
-        }
-    }
-}
-
 /// Settings, owned by AppKit: toolbar tabs over grouped SwiftUI Forms, so it looks like a SwiftUI
 /// Settings scene but opens from anywhere (the menu, ⌘,, reopening the app, onboarding) and is
 /// kept off Sill's own virtual display. The window is made once and hidden on close.

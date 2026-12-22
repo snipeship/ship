@@ -19,29 +19,31 @@ import SillHostCore
 /// dispatchMain drains the main queue on a worker thread, where that call traps.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    let model = DebugHooks.rendersPreviews ? DebugHooks.previewModel() : AppModel()
     private var statusItem: StatusItemController?
     private var settingsWindow: SettingsWindowController?
     private var logWindow: LogWindowController?
     private var pairingWindow: PairDeviceWindowController?
     private var cableNotice: CableNoticeWindowController?
+    private var welcome: WelcomeWindowController?
     private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DebugHooks.renderPreviewsIfAsked(model: model)      // exits when asked
         // A menu bar app with no windows open is exactly what automatic termination would end.
-        ProcessInfo.processInfo.disableAutomaticTermination("Sill serves devices from the menu bar")
+        ProcessInfo.processInfo.disableAutomaticTermination("Ship serves devices from the menu bar")
         ProcessInfo.processInfo.disableSuddenTermination()
         finishLaunching()
     }
 
     private func finishLaunching() {
-        let item = StatusItemController(model: model)        // "Starting…" until the host is up
+        let item = StatusItemController(model: model)        // "Getting ready…" until the host is up
         statusItem = item
         model.onPresentation = { [weak item] p in item?.show(p) }
         model.showSettings = { [weak self] tab in self?.showSettings(tab: tab) }
         model.settingsWindowForTests = { [weak self] in self?.settingsWindow }
         model.showLog = { [weak self] in self?.showLog() }
+        model.showWelcome = { [weak self] in self?.showWelcome() }
         // An offer can come from a device's request (its ask at the home door, or kind 21), and the
         // cable notice from a device pairing over the cable, each on a main-actor hop: showing a
         // window there is fine, it runs no modal loop.
@@ -57,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
         model.showCableNotice = { [weak self] notice in self?.showCableNotice(notice) }
-        // Settings › Devices' "Show the pairing window to screen sharing": a pairing window already
+        // Settings › Privacy's "Show the pairing window to screen sharing": a pairing window already
         // made follows a change at once, on screen or not (one made later reads it as it is made).
         model.settings.onPairingWindowSharingChange = { [weak self] in self?.pairingWindow?.applySharing() }
         // Always, not only with the virtual display on: Settings can turn it on at any time, and a
@@ -125,6 +127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = settingsWindow ?? SettingsWindowController(model: model)
         settingsWindow = controller
         controller.show(tab: tab)
+    }
+
+    /// The one-time welcome window, and Settings › General's way back to it.
+    func showWelcome() {
+        let controller = welcome ?? WelcomeWindowController(model: model)
+        welcome = controller
+        controller.show()
     }
 
     func showLog() {

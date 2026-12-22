@@ -12,8 +12,10 @@ import StreamProtocol
 ///     -SillLogFile <path>                      log file instead of ~/Library/Logs/Sill/Sill.log
 ///     -SillSetAfter '<s> key=value[,key=value][; <s> …]'
 ///                                              change settings s seconds after launch, exactly as
-///                                              a control would (maxFPS, captureScale, bitrate,
-///                                              awayBitrate, awayCaptureScale,
+///                                              a control would (maxFPS, quality, resolution (as the
+///                                              menu sets them), captureScale, bitrate,
+///                                              awayBitrate, awayCaptureScale (a separate away
+///                                              value; none: as Quality and Resolution),
 ///                                              prioritizeSpeed, virtualDisplay,
 ///                                              sendAudio, remoteAccess, remotePort,
 ///                                              shareClipboard, shareClipboardImages, offConsoleView, lockAfterSession,
@@ -27,7 +29,7 @@ import StreamProtocol
 ///                                              virtualDesktopSize=device|main|WxH@S, virtualDesktopHz=0|30|60|120,
 ///                                              virtualDesktopApps, virtualDesktopWait=5|30,
 ///                                              showPairingWindowToScreenSharing=0|1).
-///     -SillPairAfter <s>                       open a pairing window (Pair iPhone or iPad…) s
+///     -SillPairAfter <s>                       open a pairing window (Pair a Device…) s
 ///                                              seconds after launch. With --synthetic and
 ///                                              SILL_TEST_REMOTE_DIR the link and the code are
 ///                                              also left there as pairing.url and pairing.code
@@ -41,22 +43,22 @@ import StreamProtocol
 ///     -SillMenuAfter '<s>[; <s> …]'            print the status menu as menu.txt shows it, one
 ///                                              "SillMenuAfter <s> s: " line per line, s seconds
 ///                                              after launch (the "‹device› Wants to Pair",
-///                                              older-device and "Devices Can’t Connect" items);
+///                                              older-device and "Fix the Connection…" items);
 ///                                              the macOS firewall is asked again first, as the
 ///                                              menu does when it opens, its answer shown by the
 ///                                              next print
 ///     -SillQuitAfter <s>                       Quit (NSApp.terminate) s seconds after launch
 ///     -SillPrintMenuAfter <s>                  print the status menu as it would open (as menu.txt
 ///                                              draws it, "menu: " before each line) and Settings ›
-///                                              General's firewall line, s seconds after
+///                                              Devices' firewall line, s seconds after
 ///                                              launch
 ///     -SillSettingsAfter '<s> <tab>[; <s> <tab> …]'
 ///                                              open Settings on that tab s seconds after launch,
 ///                                              as the menu does, and 0.6 s later print the window's
 ///                                              frame, its pane's whole height and how much shows,
 ///                                              the visible frame it fits and the cap (issue #59).
-///                                              A tab by its name or the start of one (remote,
-///                                              general, virtual); close closes the window; report
+///                                              A tab by its name or the start of one (gen,
+///                                              devices, streaming, privacy); close closes the window; report
 ///                                              prints it as it stands; end scrolls the pane to its
 ///                                              last row; height=<points> sets
 ///                                              -SillTestScreenHeight (0: the screen's own) and
@@ -67,15 +69,14 @@ import StreamProtocol
 ///                                              short with the Dock at its bottom
 ///     -SillSettingsShot <dir>                  each -SillSettingsAfter step also writes the window
 ///                                              (title bar, toolbar, pane) to <dir>/settings-<s>s-<tab>.png
-///     -SillRenderPreviews <dir>                write the Settings panes (the Devices and Remote
-///                                              Access panes in each of their states, General's
-///                                              update section in each of its, General with the
-///                                              macOS firewall's line and that line alone in each
-///                                              of its verdicts), the pairing
-///                                              window's states and the cable notice,
-///                                              status cards, glyphs and menu.txt to <dir>, then
-///                                              exit (no Screen Recording needed: views render
-///                                              offscreen; no identity is loaded, no listener)
+///     -SillRenderPreviews <dir>                write the four Settings panes (Devices, Streaming and
+///                                              Privacy in each of their states), the welcome and
+///                                              the pairing window's states, the cable notice, the
+///                                              glyphs (each at 1x and 2x too) and menu.txt, the menu
+///                                              in each state, to <dir>, then exit. No Screen
+///                                              Recording needed: views render offscreen; no identity
+///                                              is loaded, no listener opens, and the settings are
+///                                              fresh ones kept in memory (`previewModel`)
 ///
 /// These are the bare SillMenuBar binary's (defaults domain "SillMenuBar"; delete it after). Sill.app
 /// itself (`AppModel.bundled`: Sill's own code wherever it runs from, AppIdentity) ignores every
@@ -100,7 +101,7 @@ enum DebugHooks {
         }
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
-        return library.appendingPathComponent("Logs/Sill/Sill.log")
+        return library.appendingPathComponent("Logs/Ship/Ship.log")
     }
 
     /// The timed hooks, which Sill.app itself ignores.
@@ -123,7 +124,7 @@ enum DebugHooks {
         let defaults = UserDefaults.standard
         if AppModel.bundled {
             for name in timedHooks + windowHooks where defaults.object(forKey: name) != nil {
-                print("-\(name) ignored: Sill.app itself takes no test hook (use the bare SillMenuBar binary).")
+                print("-\(name) ignored: Ship.app itself takes no test hook (use the bare SillMenuBar binary).")
             }
             return
         }
@@ -181,7 +182,7 @@ enum DebugHooks {
             after(delay) {
                 model.permissions.refresh()
                 model.coordinator?.checkFirewall()   // as the menu does when it opens; the answer shows at the next
-                for line in MenuBuilder.dump(MenuBuilder.entries(for: model), card: model.presentation).split(separator: "\n") {
+                for line in MenuBuilder.dump(MenuBuilder.entries(for: model)).split(separator: "\n") {
                     print("SillMenuAfter \(delay) s: \(line)")
                 }
             }
@@ -193,14 +194,14 @@ enum DebugHooks {
                 model.loginItem.refresh()
                 model.coordinator?.checkFirewall()   // as the menu does when it opens
                 print("SillPrintMenuAfter \(printAfter) s:")
-                let text = MenuBuilder.dump(MenuBuilder.entries(for: model), card: model.presentation)
+                let text = MenuBuilder.dump(MenuBuilder.entries(for: model))
                 for line in text.split(separator: "\n", omittingEmptySubsequences: false) where !line.isEmpty { print("menu: \(line)") }
                 // The macOS firewall's line as the pane shows it (FirewallRule), with its command.
                 let firewall = model.coordinator?.status.snapshot.firewall
                 if let firewall, let line = FirewallRule.Copy.paneLine(firewall) {
-                    print("Settings › General's firewall line: \(line)\(FirewallRule.Copy.command(firewall).map { " \($0)" } ?? "")")
+                    print("Settings › Devices' firewall line: \(line)\(FirewallRule.Copy.command(firewall).map { " \($0)" } ?? "")")
                 } else {
-                    print("Settings › General's firewall line: none (\(firewall.map { String(describing: $0) } ?? "not asked yet"))")
+                    print("Settings › Devices' firewall line: none (\(firewall.map { String(describing: $0) } ?? "not asked yet"))")
                 }
             }
         }
@@ -286,7 +287,7 @@ enum DebugHooks {
                 $0.rawValue.lowercased().hasPrefix(word) || $0.title.lowercased().replacingOccurrences(of: " ", with: "").hasPrefix(word)
             }
             guard matches.count == 1, let tab = matches.first else {
-                print("SillSettingsAfter: “\(parts[1])” is no step: a tab (general, devices, streaming, displays or virtual display, permissions, remote access, or the start of one), close, report, end or height=<points>")
+                print("SillSettingsAfter: “\(parts[1])” is no step: a tab (general, devices, streaming, privacy, or the start of one), close, report, end or height=<points>")
                 return nil
             }
             return (parts[0], delay, .tab(tab))
@@ -313,8 +314,11 @@ enum DebugHooks {
         case "maxFPS": if let v = Int(value) { config.maxFPS = v }
         case "captureScale": if let v = Double(value) { config.captureScale = CGFloat(v) }
         case "bitrate": if let v = Int(value) { config.bitrate = v }
-        case "awayBitrate": if let v = Int(value) { config.awayBitrate = v }
-        case "awayCaptureScale": if let v = Double(value) { config.awayCaptureScale = CGFloat(v) }
+        // A separate away value, or "none" for the one Quality and Resolution again.
+        case "awayBitrate": if value == "none" { config.awayBitrate = nil } else if let v = Int(value) { config.awayBitrate = v }
+        case "awayCaptureScale": if value == "none" { config.awayCaptureScale = nil } else if let v = Double(value) { config.awayCaptureScale = CGFloat(v) }
+        case "quality": if let v = Int(value) { config.quality = v }
+        case "resolution": if let v = Double(value) { config.resolution = CGFloat(v) }
         case "prioritizeSpeed": config.prioritizeSpeed = flag
         case "virtualDisplay": config.virtualDisplay = flag
         case "sendAudio": config.sendAudio = flag
@@ -353,93 +357,80 @@ enum DebugHooks {
 
     // MARK: Previews
 
+    /// The previews were asked for: nothing else starts, and nothing saved is read or written.
+    static var rendersPreviews: Bool { UserDefaults.standard.string(forKey: "SillRenderPreviews").map { !$0.isEmpty } ?? false }
+
+    /// A fresh Mac's model, its settings in memory alone: a preview must neither show what this Mac's own app saved nor
+    /// leave a key behind.
+    static func previewModel() -> AppModel { AppModel(settings: HostSettings(defaults: MemoryDefaults())) }
+
     /// -SillRenderPreviews <dir>: renders and exits. Called before anything else starts.
     static func renderPreviewsIfAsked(model: AppModel) {
         guard let dir = UserDefaults.standard.string(forKey: "SillRenderPreviews"), !dir.isEmpty else { return }
         let out = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+        func shot<V: View>(_ view: V, _ name: String) {
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                // A view with no window reads a display scale of 1 while the bitmap is 2×: the QR code
+                // would be made for 1× and smoothed on the way up. A Retina window gets 2 by itself.
+                render(view.environment(\.displayScale, 2).background(Color(nsColor: .windowBackgroundColor)),
+                       appearance: appearance, to: out.appendingPathComponent("\(name)-\(look).png"))
+            }
+        }
+        func form<V: View>(@ViewBuilder _ content: () -> V) -> some View {
+            Form(content: content).formStyle(.grouped).frame(width: 520)
+        }
 
-        // The Devices and Remote Access panes are drawn in each of their states below instead of
-        // live (the model has no host here, so they would only ever show "off" and nothing paired).
-        for tab in SettingsTab.allCases where tab != .remoteAccess && tab != .devices {
-            for (name, appearance) in appearances {
-                render(SettingsPane(tab: tab, model: model, previewClipboardAccess: .allowed)
-                        .background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("pane-\(tab.rawValue)-\(name).png"))
-            }
+        shot(SettingsPane(tab: .general, model: model, previewClipboardAccess: .allowed), "pane-general")
+        shot(SettingsPane(tab: .streaming, model: model, previewStatus: HostStatusSnapshot()), "pane-streaming")
+        // Streaming while Sill's own display shows on a Mac with no working screen (PR #200), while the guard for #380
+        // holds, and on a connection that cannot carry the quality.
+        for (state, status) in noScreenPaneSamples() + [("link-behind", linkSamples()[0].snapshot)] {
+            shot(SettingsPane(tab: .streaming, model: model, previewStatus: status), "pane-streaming-\(state)")
         }
-        for sample in devicesPaneSamples() {
-            let pane = DevicesPane(status: sample.status,
-                                   showPairingWindowToScreenSharing: .constant(sample.showPairingWindowToScreenSharing),
-                                   offConsoleView: .constant(sample.offConsoleView),
-                                   lockAfterSession: .constant(sample.lockAfterSession),
-                                   lockSleepsDisplay: .constant(sample.lockSleepsDisplay),
-                                   lockOnlyAfterAway: .constant(sample.lockOnlyAfterAway),
-                                   lockWait: .constant(sample.lockWait),
-                                   darkenScreen: .constant(sample.darkenScreen),
-                                   darkenOnlyAway: .constant(sample.darkenOnlyAway),
-                                   darkenKeysLock: .constant(sample.darkenKeysLock),
-                                   darkenHidesPointer: .constant(sample.darkenHidesPointer),
-                                   darkenWait: .constant(sample.darkenWait),
-                                   darkenCoversDrops: .constant(sample.darkenCoversDrops),
-                                   darkenVoiceOverLocks: .constant(sample.darkenVoiceOverLocks),
-                                   lockNotAfterUnlockHere: .constant(sample.lockNotAfterUnlockHere),
-                                   darkenSilencesSpeakers: .constant(sample.darkenSilencesSpeakers),
-                                   systemAudio: sample.systemAudio,
-                                   privacyLock: sample.privacyLock,
-                                   accessibility: sample.accessibility,
-                                   actions: DevicesPane.Actions(), now: previewNow)
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(pane, appearance: appearance, to: out.appendingPathComponent("pane-devices-\(sample.name)-\(name).png"))
-            }
-        }
-        // Run 9 of PR #400 (AGENT-RULES rule 16): System Audio Recording's row in each state it shows
-        // (pane-permissions-audio-<state>); the live pane shows this Mac's own.
-        for (state, access) in [("allowed", DarkenPolicy.Speakers.Access.allowed), ("notasked", .notAsked), ("denied", .denied),
-                                ("unknown", .unknown)] {
-            for (name, appearance) in appearances {
-                render(Form {
-                    PermissionRow(title: DarkenPolicy.Speakers.rowTitle, allowed: DarkenPolicy.Speakers.rowAllowed(access),
-                                  explanation: DarkenPolicy.Speakers.rowExplanation, button: DarkenPolicy.Speakers.rowButton(access)) {}
-                }
-                .formStyle(.grouped).frame(width: 520).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("pane-permissions-audio-\(state)-\(name).png"))
-            }
-        }
-        // Virtual Display while Sill's own display shows on a Mac with no working screen (PR #200), and while the
-        // guard for #380 holds (pane-virtualDisplay-<state>).
-        for (state, status) in noScreenPaneSamples() {
-            for (name, appearance) in appearances {
-                render(SettingsPane(tab: .virtualDisplay, model: model, previewStatus: status)
-                        .background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("pane-virtualDisplay-\(state)-\(name).png"))
-            }
-        }
-        // Displays' Virtual Desktop section in each of its states (phase 2b; pane-virtualDesktop-<state>).
+        // Its Virtual Desktop section in each of its states (phase 2b).
         for sample in virtualDesktopSamples() {
-            let section = Form {
+            shot(form {
                 VirtualDesktopSection(on: .constant(sample.on), apps: .constant(sample.apps), wait: .constant(sample.wait),
                                       size: .constant(sample.size), hz: .constant(sample.hz), snapshot: sample.status, accessibility: sample.accessibility,
                                       tryAgain: nil, known: sample.known, draft: sample.draft)
-            }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-virtualDesktop-\(sample.name)-\(name).png"))
-            }
+            }, "pane-virtualDesktop-\(sample.name)")
         }
-        // General while the macOS firewall blocks Sill's executable (the report's Mac), and the line alone
-        // in each verdict that shows one (FirewallRule).
-        for (name, appearance) in appearances {
-            render(SettingsPane(tab: .general, model: model, previewClipboardAccess: .allowed,
-                                previewFirewall: firewallSamples[0].verdict)
-                    .background(Color(nsColor: .windowBackgroundColor)),
-                   appearance: appearance, to: out.appendingPathComponent("pane-general-firewall-\(name).png"))
+        for sample in devicesPaneSamples() {
+            let reach = StatusText.reach(sample.snapshot, hasCoordinator: true)
+            shot(DevicesPane(reach: reach, paired: sample.snapshot.remote?.paired ?? [], connected: sample.connected,
+                             address: sample.snapshot.remote?.addresses.first?.host, firewall: sample.snapshot.firewall,
+                             canPair: StatusText.canPair(sample.snapshot, reach), macName: "MacBook Pro", remoteAccess: .constant(sample.snapshot.remote?.remoteAccess ?? true), port: 7455,
+                             actions: DevicesPane.Actions(), now: previewNow, showsMore: sample.showsMore)
+                .formStyle(.grouped).frame(width: 520), "pane-devices-\(sample.name)")
+        }
+        // The firewall's line alone in each verdict that shows one (FirewallRule).
+        for (name, verdict) in firewallSamples { shot(form { FirewallSection(verdict: verdict) }, "pane-firewall-\(name)") }
+        for sample in privacyPaneSamples() {
+            shot(PrivacyPane(config: .constant(sample.config), darkenScreen: .constant(sample.config.darkenScreen != .off),
+                             darkenOnlyAway: .constant(sample.config.darkenScreen != .any),
+                             showPairingWindowToScreenSharing: .constant(false), systemAudio: sample.systemAudio,
+                             privacyLock: sample.privacyLock, accessibility: sample.permissions.accessibility) {
+                Section("What Ship can do") {
+                    PermissionRow(title: "Screen Recording", allowed: sample.permissions.screenRecording,
+                                  explanation: PermissionWords.screenRecording, button: "Allow…") {}
+                    PermissionRow(title: "Accessibility", allowed: sample.permissions.accessibility,
+                                  explanation: PermissionWords.accessibility, button: "Allow…") {}
+                }
+            }
+            .formStyle(.grouped).frame(width: 520), "pane-privacy-\(sample.name)")
+        }
+        // System Audio Recording's and Removable Volumes' rows in each state they show (AGENT-RULES rule 16).
+        for (state, access) in [("allowed", DarkenPolicy.Speakers.Access.allowed), ("notasked", .notAsked), ("denied", .denied),
+                                ("unknown", .unknown)] {
+            shot(form {
+                PermissionRow(title: DarkenPolicy.Speakers.rowTitle, allowed: DarkenPolicy.Speakers.rowAllowed(access),
+                              explanation: DarkenPolicy.Speakers.rowExplanation, button: DarkenPolicy.Speakers.rowButton(access)) {}
+            }, "pane-permissions-audio-\(state)")
+        }
+        for (state, access) in [("allowed", RemovableVolumesPermission.Access.allowed), ("notasked", .notAsked),
+                                ("denied", .denied), ("unknown", .unknown)] {
+            shot(form { RemovableVolumesRow(access: access) {} }, "pane-permissions-volumes-\(state)")
         }
         // What a person at a dark Mac sees on each display (DarkenPolicy's hint, PrivacyCurtain.swift's view at a
         // 1512×982 pt screen's size), drawn offscreen like every preview here: never a window.
@@ -450,15 +441,6 @@ enum DebugHooks {
                 try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("privacy-hint-\(hintName).png"))
             }
         }
-        for (sampleName, verdict) in firewallSamples {
-            let section = Form { FirewallSection(verdict: verdict) }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-firewall-\(sampleName)-\(name).png"))
-            }
-        }
         // General's clipboard section in each of macOS's answers (ClipboardPolicy.MacAccess), and with
         // the switch off, when it says nothing of them; Include images on under it, and off
         // ("images-off"), and dimmed with the switch off.
@@ -466,100 +448,46 @@ enum DebugHooks {
             ("allowed", true, true, .allowed), ("notasked", true, true, .notAsked), ("asks", true, true, .asks),
             ("denied", true, true, .denied), ("off-denied", false, true, .denied), ("images-off", true, false, .allowed),
         ]
-        for (sampleName, on, images, access) in clipboardSamples {
-            let section = Form { ClipboardSection(shareClipboard: .constant(on), images: .constant(images), access: access) }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-clipboard-\(sampleName)-\(name).png"))
-            }
+        for (name, on, images, access) in clipboardSamples {
+            shot(form { ClipboardSection(shareClipboard: .constant(on), images: .constant(images), access: access) }, "pane-clipboard-\(name)")
         }
-        // Files from devices (docs/files-plan.md §9): the switch on and off, the default folder and another.
-        let filesSamples: [(String, Bool, String?)] = [("on", true, nil), ("off", false, nil), ("folder", true, "/Volumes/Stick/From iPad")]
-        for (sampleName, on, folder) in filesSamples {
-            let section = Form { FilesSection(shareFiles: .constant(on), folderPath: .constant(folder)) }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(section, appearance: appearance, to: out.appendingPathComponent("pane-files-\(sampleName)-\(name).png"))
-            }
-        }
-        // AGENT-RULES rule 16: Removable Volumes' row in Settings › Permissions in each state
-        // (pane-permissions-volumes-<state>; the live pane shows this Mac's own), and the files section with a folder
-        // on another disk while it is refused (pane-files-folder-refused).
-        for (state, access) in [("allowed", RemovableVolumesPermission.Access.allowed), ("notasked", .notAsked),
-                                ("denied", .denied), ("unknown", .unknown)] {
-            for (name, appearance) in appearances {
-                render(Form { RemovableVolumesRow(access: access) {} }
-                    .formStyle(.grouped).frame(width: 520).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("pane-permissions-volumes-\(state)-\(name).png"))
-            }
-        }
-        for (name, appearance) in appearances {
-            render(Form { FilesSection(shareFiles: .constant(true), folderPath: .constant("/Volumes/Stick/From iPad"),
-                                       removableVolumes: .denied) }
-                .formStyle(.grouped).frame(width: 520).background(Color(nsColor: .windowBackgroundColor)),
-                   appearance: appearance, to: out.appendingPathComponent("pane-files-folder-refused-\(name).png"))
-        }
-        for sample in remotePaneSamples() {
-            let pane = RemoteAccessPane(status: sample.status, remoteAccess: .constant(sample.status.remoteAccess),
-                                        port: 7455,
-                                        actions: RemoteAccessPane.Actions())
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(pane, appearance: appearance, to: out.appendingPathComponent("pane-remote-\(sample.name)-\(name).png"))
-            }
+        // Files from devices (docs/files-plan.md §9): the switch on and off, the default folder and another, and a folder
+        // on another disk while Removable Volumes is refused.
+        let filesSamples: [(String, Bool, String?, RemovableVolumesPermission.Access)] = [
+            ("on", true, nil, .allowed), ("off", false, nil, .allowed), ("folder", true, "/Volumes/Stick/From iPad", .allowed),
+            ("folder-refused", true, "/Volumes/Stick/From iPad", .denied),
+        ]
+        for (name, on, folder, access) in filesSamples {
+            shot(form { FilesSection(shareFiles: .constant(on), folderPath: .constant(folder), removableVolumes: access) }, "pane-files-\(name)")
         }
         for sample in pairingSamples() {
-            // A view with no window reads a display scale of 1 while the bitmap is 2×: the QR code
-            // would be made for 1× and smoothed on the way up. A Retina window gets 2 by itself.
-            let view = PairDeviceView(offer: sample.offer, status: sample.status, remoteAccess: sample.remoteAccess,
-                                      actions: PairDeviceView.Actions(), now: previewNow)
-                .environment(\.displayScale, 2)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for (name, appearance) in appearances {
-                render(view, appearance: appearance, to: out.appendingPathComponent("pairing-\(sample.name)-\(name).png"))
-            }
+            shot(PairDeviceView(offer: sample.offer, status: sample.status, remoteAccess: sample.remoteAccess,
+                                actions: PairDeviceView.Actions(), now: previewNow), "pairing-\(sample.name)")
         }
-        let notice = CableNoticeView(name: "iPad (iPad14,1)", actions: CableNoticeView.Actions(), still: true)
-            .background(Color(nsColor: .windowBackgroundColor))
-        for (name, appearance) in appearances {
-            render(notice, appearance: appearance, to: out.appendingPathComponent("pairing-cablenotice-\(name).png"))
-        }
+        shot(CableNoticeView(name: "iPad (iPad14,1)", actions: CableNoticeView.Actions(), still: true), "pairing-cablenotice")
+        // The welcome window: nothing allowed yet and no Tailscale; Screen Recording asked for and waiting for a new
+        // launch; ready to pair; and a Mac that is all set, opened again from Settings.
+        let ready = MacReach.ready(address: "100.101.102.103")
+        shot(WelcomeView(screenRecording: false, accessibility: false, reach: .noTailscale, canPair: false, paired: false,
+                         actions: WelcomeView.Actions()), "welcome-new")
+        shot(WelcomeView(screenRecording: false, accessibility: true, askedScreenRecording: true, relaunch: true, reach: ready,
+                         canPair: true, paired: false, actions: WelcomeView.Actions()), "welcome-relaunch")
+        shot(WelcomeView(screenRecording: true, accessibility: true, reach: ready, canPair: true, paired: false,
+                         actions: WelcomeView.Actions()), "welcome-ready")
+        shot(WelcomeView(screenRecording: true, accessibility: true, reach: ready, canPair: true, paired: true,
+                         actions: WelcomeView.Actions()), "welcome-paired")
 
         var menuText = ""
-        let login = LoginState(available: true, on: false, needsApproval: false, error: nil)
-        for sample in samples() {
+        for sample in samples() + linkSamples() {
             let p = StatusText.present(snapshot: sample.snapshot, permissions: sample.permissions,
-                                       startupError: sample.startupError, hasCoordinator: true, now: previewNow,
-                                       virtualDesktopOn: sample.snapshot.sillDisplay?.virtualDesktop == true)
-            for (name, appearance) in appearances {
-                render(StatusCard(presentation: p).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("card-\(sample.name)-\(name).png"))
-            }
-            var config = model.settings.config
-            config.virtualDisplay = sample.snapshot.virtualDisplayOn     // the checkmarks match the sample
-            config.sendAudio = sample.snapshot.audio != nil
-            config.virtualDesktop = sample.snapshot.sillDisplay?.virtualDesktop == true
-            let entries = MenuBuilder.entries(presentation: p, config: config, login: login, permissions: sample.permissions)
+                                       startupError: sample.startupError, hasCoordinator: sample.startupError == nil, now: previewNow)
+            var config = HostConfig.app
+            if sample.name == "separate-away" { config.awayBitrate = 4_000_000; config.awayCaptureScale = 1 }
             menuText += "=== \(sample.name) (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
-            menuText += MenuBuilder.dump(entries, card: p) + "\n"
-        }
-        // A device's link that does not keep up (docs/remote-bundle-plan.md §6.6): cards only.
-        for sample in linkSamples() {
-            let p = StatusText.present(snapshot: sample.snapshot, permissions: sample.permissions,
-                                       startupError: sample.startupError, hasCoordinator: true)
-            for (name, appearance) in appearances {
-                render(StatusCard(presentation: p).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("card-\(sample.name)-\(name).png"))
-            }
+            menuText += MenuBuilder.dump(MenuBuilder.entries(presentation: p, config: config)) + "\n"
         }
         try? menuText.write(to: out.appendingPathComponent("menu.txt"), atomically: true, encoding: .utf8)
-        renderGlyphSheet(to: out.appendingPathComponent("glyphs.png"))
+        renderGlyphs(to: out)
         print("Previews written to \(out.path)")
         exit(0)
     }
@@ -578,48 +506,56 @@ enum DebugHooks {
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    /// Every glyph state on a light and a dark menu bar at real size, then 6× for review, and the
-    /// SF Symbol fallback for comparison.
-    private static func renderGlyphSheet(to url: URL) {
-        let states = StatusGlyph.State.allCases
-        let zoom: CGFloat = 6
-        let zoomed = CGFloat(states.count) * (StatusGlyph.size.width * zoom + 10) + 10
-        let size = NSSize(width: max(60 * CGFloat(states.count + 1) + 20, zoomed), height: 100 + StatusGlyph.size.height * zoom + 20)
-        let scale: CGFloat = 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-        rep.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSColor.white.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        func tinted(_ image: NSImage, _ ink: NSColor) -> NSImage {
-            NSImage(size: image.size, flipped: false) { r in
-                image.draw(in: r)
-                ink.set()
-                r.fill(using: .sourceAtop)
-                return true
+    /// Every glyph state as the menu bar draws it, black on light and white on dark, at 1x and at 2x
+    /// (glyph-<state>-<scale>x-<look>.png, their own pixels), and all of them side by side, each pixel eight times as
+    /// large, 1x over 2x (glyphs.png): what a person would check against the screen.
+    private static func renderGlyphs(to out: URL) {
+        func bitmap(_ width: Int, _ height: Int, points: NSSize, _ draw: () -> Void) -> NSBitmapImageRep? {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                             bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            rep.size = points
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            draw()
+            NSGraphicsContext.restoreGraphicsState()
+            return rep
+        }
+        let side = StatusGlyph.size.width, bar: CGFloat = 24, zoom: CGFloat = 8
+        func menuBar(_ state: GlyphState, scale: Int, dark: Bool) -> NSBitmapImageRep? {
+            // The glyph tinted on a layer of its own first, as the menu bar does with a template.
+            guard let tinted = bitmap(Int(side) * scale, Int(side) * scale, points: StatusGlyph.size, {
+                let all = NSRect(origin: .zero, size: StatusGlyph.size)
+                StatusGlyph.image(state).draw(in: all)
+                (dark ? NSColor.white : .black).set()
+                all.fill(using: .sourceAtop)
+            }) else { return nil }
+            return bitmap(Int(bar) * scale, Int(bar) * scale, points: NSSize(width: bar, height: bar)) {
+                NSColor(white: dark ? 0.16 : 0.92, alpha: 1).setFill()
+                NSRect(x: 0, y: 0, width: bar, height: bar).fill()
+                tinted.draw(in: NSRect(x: (bar - side) / 2, y: (bar - side) / 2, width: side, height: side), from: .zero,
+                            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
         }
-        for (row, dark) in [false, true].enumerated() {
-            let bar = NSRect(x: 0, y: size.height - 40 - CGFloat(row) * 40, width: size.width, height: 30)
-            (dark ? NSColor(white: 0.14, alpha: 1) : NSColor(white: 0.92, alpha: 1)).setFill()
-            bar.fill()
-            let ink: NSColor = dark ? .white : .black
-            let images = states.map { StatusGlyph.image($0) } + [StatusGlyph.symbolFallback].compactMap { $0 }
-            for (i, image) in images.enumerated() {
-                let s = image.size.height > 0 ? image.size : StatusGlyph.size
-                tinted(image, ink).draw(in: NSRect(x: 20 + CGFloat(i) * 60, y: bar.minY + (30 - s.height) / 2, width: s.width, height: s.height))
+        let states = GlyphState.allCases
+        let cell = bar * zoom + 12
+        let sheet = NSSize(width: cell * CGFloat(states.count) + 12, height: cell * 4 + 12)
+        let rep = bitmap(Int(sheet.width), Int(sheet.height), points: sheet) {
+            NSColor.white.setFill()
+            NSRect(origin: .zero, size: sheet).fill()
+            NSGraphicsContext.current?.imageInterpolation = .none
+            for (row, look) in [(1, false), (2, false), (1, true), (2, true)].enumerated() {
+                for (i, state) in states.enumerated() {
+                    guard let glyph = menuBar(state, scale: look.0, dark: look.1) else { continue }
+                    try? glyph.representation(using: .png, properties: [:])?
+                        .write(to: out.appendingPathComponent("glyph-\(state.rawValue)-\(look.0)x-\(look.1 ? "dark" : "light").png"))
+                    glyph.draw(in: NSRect(x: 12 + CGFloat(i) * cell, y: sheet.height - CGFloat(row + 1) * cell, width: bar * zoom, height: bar * zoom),
+                               from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                               hints: [.interpolation: NSImageInterpolation.none.rawValue])
+                }
             }
         }
-        for (i, state) in states.enumerated() {
-            let g = StatusGlyph.size
-            StatusGlyph.image(state).draw(in: NSRect(x: 10 + CGFloat(i) * (g.width * zoom + 10), y: 10,
-                                                     width: g.width * zoom, height: g.height * zoom))
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        try? rep?.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("glyphs.png"))
     }
 
     // MARK: Canned states
@@ -636,74 +572,61 @@ enum DebugHooks {
 
     private static func samples() -> [Sample] {
         var list = localSamples()
-        // Sill.app always has remote access: every menu shows its two items (off here).
-        for i in list.indices { list[i].snapshot.remote = RemoteStatus() }
-        // One device from away: its card names the remote route, never a link word.
-        var remote = list.first { $0.name == "streaming" }?.snapshot ?? HostStatusSnapshot()
-        remote.devices = [HostStatusSnapshot.Device(id: ObjectIdentifier(tokens[0]), endpoint: "100.84.3.2:61022",
-                                                    name: "iPad (iPad14,1)", fps: 60, frameAgeMs: 41, rttMs: 48,
-                                                    remoteRoute: "through Tailscale")]
-        remote.remote = RemoteStatus(remoteAccess: true, listener: .listening(7455), addresses: tailscaleAddresses,
-                                     lanAddress: "192.168.1.20")
-        var taken = list.first { $0.name == "idle" }?.snapshot ?? HostStatusSnapshot()
-        taken.remote = RemoteStatus(remoteAccess: true, listener: .portInUse(7455), lanAddress: "192.168.1.20")
-        list.append(Sample(name: "remote-device", snapshot: remote))
-        list.append(Sample(name: "remote-port-in-use", snapshot: taken))
-        // The same device while the away quality runs (docs/remote-bundle-plan.md §5.7): the menu's
-        // Quality subtitle says so, and the stream runs at Low · Standard.
-        list.append(Sample(name: "remote-away", snapshot: remoteAway()))
-        // The same device with the Mac's sound: the widest source row there is with it, ending in
-        // "through Tailscale · virtual display · sound".
-        var remoteSound = remote
-        remoteSound.audio = HostStatusSnapshot.Audio(source: "Safari", devices: 1)
-        list.append(Sample(name: "remote-sound", snapshot: remoteSound))
-        // Pairing at home (docs/home-pairing-plan.md §6.4): a device's ask while its window shows
-        // the code, while the limits kept one from opening, and while this Mac was locked; an older
-        // device refused at the home door; the keychain unusable, so no home door at all.
-        let idle = list.first { $0.name == "idle" }?.snapshot ?? HostStatusSnapshot()
-        func home(_ change: (inout RemoteStatus) -> Void) -> HostStatusSnapshot {
-            var snapshot = idle
-            var r = RemoteStatus(homeDoor: .pairingRequired)
+        // Reachable through Tailscale, with an iPhone and an iPad paired, unless a sample says otherwise.
+        for i in list.indices where list[i].snapshot.remote == nil { list[i].snapshot.remote = reachable(paired: [pairedIPhone, pairedIPad]) }
+        func with(_ name: String, _ change: (inout RemoteStatus) -> Void) {
+            var snapshot = HostStatusSnapshot()
+            var r = reachable(paired: [pairedIPhone])
             change(&r)
             snapshot.remote = r
-            return snapshot
+            list.append(Sample(name: name, snapshot: snapshot))
         }
+        with("ready-iphone") { _ in }
+        with("ready-nothing-paired") { $0.paired = [] }
+        with("off") { $0.remoteAccess = false; $0.listener = .off }
+        with("no-tailscale") { $0.addresses = [] }
+        with("port-in-use") { $0.listener = .portInUse(7455) }
+        with("separate-away") { _ in }
+        // A device's ask while its window shows the code, while the limits kept one from opening, and while this Mac was
+        // locked; an older device refused; the keychain unusable.
         let asked = previewNow.addingTimeInterval(-20)
-        list.append(Sample(name: "wants-to-pair", snapshot: home {
+        with("wants-to-pair") {
             $0.pairingRequest = RemoteStatus.PairingRequest(name: "iPad (iPad14,1)", at: asked, reason: "showing")
             $0.pairing = .open(requestedBy: "iPad (iPad14,1)", expiresAt: previewNow.addingTimeInterval(280), triesLeft: 5,
                                lastWrongFrom: nil, byDevice: true)
-        }))
-        list.append(Sample(name: "wants-to-pair-limit", snapshot: home {
-            $0.pairingRequest = RemoteStatus.PairingRequest(name: "iPhone (iPhone17,1)", at: asked, reason: "limit")
-        }))
-        list.append(Sample(name: "wants-to-pair-locked", snapshot: home {
-            $0.pairingRequest = RemoteStatus.PairingRequest(name: "iPad (iPad14,1)", at: asked, reason: "locked")
-        }))
-        list.append(Sample(name: "older-device", snapshot: home { $0.olderDeviceAt = previewNow.addingTimeInterval(-90) }))
-        var closed = HostStatusSnapshot()
-        closed.remote = RemoteStatus(identityProblem: keychainProblem,
-                                     homeDoor: .unavailable("Sill couldn’t use its key in the keychain (\(keychainProblem))"))
-        list.append(Sample(name: "devices-cant-connect", snapshot: closed))
-        // The macOS firewall blocks Sill's executable (the report's Mac), and blocks every incoming
-        // connection: "Devices Can’t Connect", which opens Settings › General.
-        var blocked = idle
-        blocked.remote = RemoteStatus(homeDoor: .pairingRequired)
-        blocked.firewall = firewallSamples[0].verdict
-        list.append(Sample(name: "firewall-blocked", snapshot: blocked))
-        var blocksAll = blocked
-        blocksAll.firewall = firewallSamples.first { $0.name == "all" }?.verdict
-        list.append(Sample(name: "firewall-blocks-all", snapshot: blocksAll))
+        }
+        with("wants-to-pair-limit") { $0.pairingRequest = RemoteStatus.PairingRequest(name: "iPhone (iPhone17,1)", at: asked, reason: "limit") }
+        with("wants-to-pair-locked") { $0.pairingRequest = RemoteStatus.PairingRequest(name: "iPad (iPad14,1)", at: asked, reason: "locked") }
+        with("older-device") { $0.olderDeviceAt = previewNow.addingTimeInterval(-90) }
+        with("no-key") { $0.identityProblem = keychainProblem }
+        for (name, verdict) in [("firewall-blocked", firewallSamples[0].verdict), ("firewall-blocks-all", firewallSamples[3].verdict)] {
+            with(name) { _ in }
+            list[list.count - 1].snapshot.firewall = verdict
+        }
         return list
     }
 
-    /// The macOS firewall's verdicts that Settings › General shows a line for (pane-firewall-<name>),
+    static let pairedIPhone = PairedDeviceSummary(id: "iphone", keyPrefix: "9XQ3M1", name: "Studio iPhone", model: "iPhone17,1",
+                                                  pairedAt: previewNow.addingTimeInterval(-30 * 86_400), method: PairRequest.qr,
+                                                  lastSeen: previewNow.addingTimeInterval(-120), lastRoute: "through Tailscale")
+    static let pairedIPad = PairedDeviceSummary(id: "ipad", keyPrefix: "5KD2Q7", name: "iPad (iPad14,1)", model: "iPad14,1",
+                                                pairedAt: previewNow.addingTimeInterval(-12 * 86_400), method: PairRequest.code,
+                                                lastSeen: previewNow.addingTimeInterval(-3 * 86_400), lastRoute: "through Tailscale")
+
+    /// Remote Access on and listening, this Mac on Tailscale.
+    static func reachable(paired: [PairedDeviceSummary]) -> RemoteStatus {
+        RemoteStatus(remoteAccess: true, listener: .listening(7455),
+                     addresses: [MacAddress(host: "100.101.102.103", kind: MacAddress.vpn, via: "Tailscale")], paired: paired,
+                     homeDoor: .pairingRequired)
+    }
+
+    /// The macOS firewall's verdicts that Settings › Devices shows a line for (pane-firewall-<name>),
     /// each FirewallRule's own verdict on the answers SILL_TEST_FIREWALL's word gives (as macOS 27
     /// prints them) for Sill.app in Applications: the report's Mac first (its executable blocked), its
     /// bundle, both, every incoming connection, and a copy whose path a shell needs quoted.
     static let firewallSamples: [(name: String, verdict: FirewallRule.Verdict)] = {
-        let installed = FirewallRule.paths(executable: "/Applications/Sill.app/Contents/MacOS/Sill")
-        let spaced = FirewallRule.paths(executable: "/Applications/Sill Beta.app/Contents/MacOS/Sill")
+        let installed = FirewallRule.paths(executable: "/Applications/Ship.app/Contents/MacOS/Ship")
+        let spaced = FirewallRule.paths(executable: "/Applications/Ship Beta.app/Contents/MacOS/Ship")
         func judged(_ word: String, _ paths: FirewallRule.Paths) -> FirewallRule.Verdict {
             FirewallRule.verdict(FirewallRule.testAnswers(.word(word), fileText: nil, paths: paths), paths: paths)
         }
@@ -713,7 +636,7 @@ enum DebugHooks {
 
     /// Virtual Display's states for a Mac with no working screen (PR #200): Sill's display sized to an iPad mini with the
     /// Desktop streaming on it, the same kept after the iPad disconnected, and the guard for #380 holding.
-    /// The Virtual Desktop's section in Settings › Displays (phase 2b): off; on and available; on with a size chosen (5K at
+    /// The Virtual Desktop's section in Settings › Streaming (phase 2b): off; on and available; on with a size chosen (5K at
     /// Retina, wider than 4096 pixels); on and showing on an iPad mini; made and kept; without Accessibility; where it
     /// cannot be made (Screen Recording); while the guard for #380 holds.
     /// Custom… (part B, 2026-11-25): its fields empty with no device known; a size within the budget for the devices this
@@ -779,32 +702,21 @@ enum DebugHooks {
         var held = HostStatusSnapshot()
         held.virtualDisplayOn = true
         held.displayMakeHeld = true
-        held.lastStageFailure = "Sill stopped twice while making its display"
+        held.lastStageFailure = "Ship quit twice while making its display"
         return [("noscreen", showing), ("noscreen-kept", kept), ("guard", held)]
     }
 
-    /// The remote device of `remote-device`, every connected device away: the away quality runs.
-    private static func remoteAway() -> HostStatusSnapshot {
-        var s = samples_remoteBase()
-        s.away = true
-        s.stream = HostStatusSnapshot.Stream(kind: .desktop, title: "Whole Desktop", width: 1512, height: 982, fps: 60, mbps: 4,
-                                             onVirtualDisplay: false, softwareEncoder: false)
-        s.encodedFPS = 58
-        return s
-    }
-
-    /// `remote-device`'s snapshot: one device through Tailscale, streaming.
+    /// One device through Tailscale, streaming.
     private static func samples_remoteBase() -> HostStatusSnapshot {
         var s = localSamples().first { $0.name == "streaming" }?.snapshot ?? HostStatusSnapshot()
         s.devices = [HostStatusSnapshot.Device(id: ObjectIdentifier(tokens[0]), endpoint: "100.84.3.2:61022",
                                                name: "iPad (iPad14,1)", fps: 60, frameAgeMs: 41, rttMs: 48,
                                                remoteRoute: "through Tailscale")]
-        s.remote = RemoteStatus(remoteAccess: true, listener: .listening(7455), addresses: tailscaleAddresses,
-                                lanAddress: "192.168.1.20")
+        s.remote = reachable(paired: [pairedIPad])
         return s
     }
 
-    /// card-link-behind and card-link-stalled: the remote device at Pro on a link that cannot carry
+    /// link-behind and link-stalled: the remote device at Pro on a link that cannot carry
     /// it (3 fps, a 531 ms round trip), and on a path gone dead both ways.
     private static func linkSamples() -> [Sample] {
         var behind = samples_remoteBase()
@@ -830,8 +742,9 @@ enum DebugHooks {
         var cabledIPad = ipad
         cabledIPad.endpoint = "fe80::1%anri0.61390"
         cabledIPad.route = .wired
-        let iphone = HostStatusSnapshot.Device(id: ObjectIdentifier(tokens[1]), endpoint: "fe80::2%awdl0.63101",
+        var iphone = HostStatusSnapshot.Device(id: ObjectIdentifier(tokens[1]), endpoint: "fe80::2%awdl0.63101",
                                                name: "iPhone (iPhone17,1)", fps: 60, frameAgeMs: 11, rttMs: 8, route: .direct)
+        iphone.pairedName = "Studio iPhone"
         let window = HostStatusSnapshot.Stream(kind: .window, title: "Safari — Apple Developer Documentation: ScreenCaptureKit",
                                                width: 3024, height: 1898, fps: 120, mbps: 30,
                                                onVirtualDisplay: true, softwareEncoder: false)
@@ -953,144 +866,72 @@ extension DebugHooks {
 
     struct DevicesPaneSample {
         var name: String
-        var status: RemoteStatus
-        var showPairingWindowToScreenSharing = false
-        var offConsoleView = false
-        var lockAfterSession = false
-        var lockSleepsDisplay = true
-        var lockOnlyAfterAway = false
-        var lockWait = HostConfig.LockWait.long
-        var privacyLock = PrivacyLockStatus()
-        var darkenScreen = false
-        var darkenOnlyAway = true
-        var darkenKeysLock = true
-        var darkenHidesPointer = true
-        var darkenWait = HostConfig.DarkenWait.short
-        var accessibility = true
-        var darkenCoversDrops = true
-        var darkenVoiceOverLocks = true
-        var lockNotAfterUnlockHere = true
-        var darkenSilencesSpeakers = false
-        var systemAudio = DarkenPolicy.Speakers.Access.notAsked
+        var snapshot: HostStatusSnapshot
+        var connected: Set<String> = []
+        var showsMore = false
     }
 
-    /// pane-devices-{darken,darkenany,darkenpass,darkennoaccessibility,darkenlong,darkenlock,darkendrops}: Darken this
-    /// Mac's screen on (docs/privacy-mode-plan.md, part 2) as it is (only while a device is away from home, a key or click
-    /// locking the Mac, VoiceOver locking it too, the pointer hidden, dark 5 seconds after the last device leaves and 30
-    /// after a dropped connection); whenever a device is connected; keys and clicks passing; without Accessibility (its
-    /// warning); dark 30 seconds after, the pointer shown; with Lock this Mac when the last device leaves on below it
-    /// (the footnote's lock, and Not if you unlocked it here meanwhile under it); and (run 9) the drop's switch, the
-    /// VoiceOver switch and the lock's off.
-    static func darkenSamples() -> [DevicesPaneSample] {
-        let status = RemoteStatus(homeDoor: .pairingRequired)
-        var lockOn = PrivacyLockStatus()
-        lockOn.on = true
-        return [
-            DevicesPaneSample(name: "darken", status: status, darkenScreen: true),
-            DevicesPaneSample(name: "darkenany", status: status, darkenScreen: true, darkenOnlyAway: false),
-            DevicesPaneSample(name: "darkenpass", status: status, darkenScreen: true, darkenKeysLock: false),
-            DevicesPaneSample(name: "darkennoaccessibility", status: status, darkenScreen: true, accessibility: false),
-            DevicesPaneSample(name: "darkenlong", status: status, darkenScreen: true, darkenHidesPointer: false, darkenWait: .long),
-            DevicesPaneSample(name: "darkenlock", status: status, lockAfterSession: true, privacyLock: lockOn, darkenScreen: true),
-            DevicesPaneSample(name: "darkendrops", status: status, lockAfterSession: true, privacyLock: lockOn, darkenScreen: true,
-                              darkenCoversDrops: false, darkenVoiceOverLocks: false, lockNotAfterUnlockHere: false),
-            // Run 9 (known defect 2): Silence this Mac's speakers too on and allowed, on and not allowed yet (its warning).
-            DevicesPaneSample(name: "darkenspeakers", status: status, darkenScreen: true, darkenSilencesSpeakers: true, systemAudio: .allowed),
-            DevicesPaneSample(name: "darkenspeakersnoaccess", status: status, darkenScreen: true, darkenSilencesSpeakers: true,
-                              systemAudio: .denied),
-        ]
-    }
-
-    /// pane-devices-{lock,lockaway,locknodisplay,lockfailed,lockshort}: Lock this Mac when the last device leaves on
-    /// (docs/privacy-mode-plan.md, part 1), as it is (its display off with the lock, every session counting, 30 seconds);
-    /// with its display left on and only after a device away from home; with this Mac's displays none a lock screen could
-    /// take a password at (#298); after a lock macOS did not let Sill make; Wait before locking at 5 seconds (2026-12-08:
-    /// the footnote says a drop's 30).
-    static func privacyLockSamples() -> [(name: String, status: PrivacyLockStatus, sleeps: Bool, onlyAway: Bool)] {
-        var on = PrivacyLockStatus()
-        on.on = true
-        var noDisplay = on
-        noDisplay.noDisplay = true
-        var failed = on
-        failed.failure = PrivacyPolicy.Words.unavailableReason
-        return [("lock", on, true, false), ("lockaway", on, false, true), ("locknodisplay", noDisplay, true, false),
-                ("lockfailed", failed, true, false), ("lockshort", on, true, false)]
-    }
-
-    /// pane-devices-{required,off,empty,screensharing,unavailable}: three devices, one paired over
-    /// the USB cable and seen over Wi-Fi at home, one by QR code and seen through Tailscale
-    /// yesterday, one by code and never connected; Require pairing off (its warning); nothing paired
-    /// yet; nothing paired yet with the pairing window shown to screen sharing (a Mac used through
-    /// Screen Sharing, issue #108); the keychain unusable (no home door).
+    /// pane-devices-<name>: reachable with four devices, one here now, one yesterday, one last week and one that never
+    /// connected; nothing paired yet; switched off; no Tailscale; another app on the port, its row open to change; the
+    /// firewall in the way; the keychain unusable; and More unfolded.
     static func devicesPaneSamples() -> [DevicesPaneSample] {
         let now = previewNow
-        let ipad = PairedDeviceSummary(id: "ipad", keyPrefix: "5KD2Q7", name: "iPad (iPad14,1)", model: "iPad14,1",
-                                       pairedAt: now.addingTimeInterval(-2 * 86_400), method: PairResult.cable,
-                                       lastSeen: now.addingTimeInterval(-120), lastRoute: "over Wi\u{2011}Fi")
-        let iphone = PairedDeviceSummary(id: "iphone", keyPrefix: "9XQ3M1", name: "iPhone (iPhone17,1)", model: "iPhone17,1",
-                                         pairedAt: now.addingTimeInterval(-3 * 86_400), method: PairRequest.qr,
-                                         lastSeen: now.addingTimeInterval(-86_400), lastRoute: "through Tailscale")
         let pro = PairedDeviceSummary(id: "ipadpro", keyPrefix: "H4MZ8T", name: "iPad (iPad17,4)", model: "iPad17,4",
                                       pairedAt: now.addingTimeInterval(-3_600), method: PairRequest.code)
+        let old = PairedDeviceSummary(id: "old", keyPrefix: "2WQ8RD", name: "Old iPhone", model: "iPhone14,2",
+                                      pairedAt: now.addingTimeInterval(-90 * 86_400), method: PairRequest.qr,
+                                      lastSeen: now.addingTimeInterval(-40 * 86_400), lastRoute: "through Tailscale")
+        func sample(_ name: String, paired: [PairedDeviceSummary]? = nil, connected: Set<String> = [], showsMore: Bool = false,
+                    firewall: FirewallRule.Verdict? = nil, _ change: (inout RemoteStatus) -> Void = { _ in }) -> DevicesPaneSample {
+            var snapshot = HostStatusSnapshot()
+            var r = reachable(paired: paired ?? [pairedIPhone, pairedIPad])
+            change(&r)
+            snapshot.remote = r
+            snapshot.firewall = firewall
+            return DevicesPaneSample(name: name, snapshot: snapshot, connected: connected, showsMore: showsMore)
+        }
         return [
-            DevicesPaneSample(name: "required", status: RemoteStatus(paired: [ipad, iphone, pro], homeDoor: .pairingRequired)),
-            DevicesPaneSample(name: "empty", status: RemoteStatus(homeDoor: .pairingRequired)),
-            DevicesPaneSample(name: "screensharing", status: RemoteStatus(homeDoor: .pairingRequired),
-                              showPairingWindowToScreenSharing: true),
-            DevicesPaneSample(name: "offconsoleview", status: RemoteStatus(homeDoor: .pairingRequired), offConsoleView: true),
-        ] + privacyLockSamples().map {
-            DevicesPaneSample(name: $0.name, status: RemoteStatus(homeDoor: .pairingRequired), lockAfterSession: true,
-                              lockSleepsDisplay: $0.sleeps, lockOnlyAfterAway: $0.onlyAway,
-                              lockWait: $0.name == "lockshort" ? .short : .long, privacyLock: $0.status)
-        } + darkenSamples() + [
-            DevicesPaneSample(name: "unavailable",
-                              status: RemoteStatus(identityProblem: keychainProblem,
-                                                   homeDoor: .unavailable("Sill couldn’t use its key in the keychain (\(keychainProblem))"))),
+            sample("ready", paired: [pairedIPhone, pairedIPad, pro, old], connected: ["9XQ3M1"]),
+            sample("empty", paired: []),
+            sample("off") { $0.remoteAccess = false; $0.listener = .off },
+            sample("notailscale") { $0.addresses = [] },
+            sample("inuse") { $0.listener = .portInUse(7455) },
+            sample("firewall", firewall: firewallSamples[0].verdict),
+            sample("unavailable", paired: []) { $0.identityProblem = keychainProblem },
+            sample("more", showsMore: true),
         ]
     }
 
-    struct RemotePaneSample {
+    struct PrivacyPaneSample {
         var name: String
-        var status: RemoteStatus
+        var config = HostConfig.app
+        var permissions = PermissionState(screenRecording: true, accessibility: true)
+        var systemAudio = DarkenPolicy.Speakers.Access.notAsked
+        var privacyLock = PrivacyLockStatus()
     }
 
-    /// pane-remote-{off,tailscale,notconnected,novpn,internet,cgnat,doublenat,inuse,keychain}.
-    static func remotePaneSamples() -> [RemotePaneSample] {
-        let now = previewNow
-        let ipad = PairedDeviceSummary(id: "ipad", keyPrefix: "5KD2Q7", name: "iPad (iPad14,1)", model: "iPad14,1",
-                                       pairedAt: now.addingTimeInterval(-3 * 86_400), method: PairRequest.qr,
-                                       lastSeen: now.addingTimeInterval(-120), lastRoute: "through Tailscale")
-        let iphone = PairedDeviceSummary(id: "iphone", keyPrefix: "9XQ3M1", name: "iPhone (iPhone17,1)", model: "iPhone17,1",
-                                         pairedAt: now.addingTimeInterval(-86_400), method: PairRequest.code)
-        let wifi = [MacAddress(host: "192.168.1.20", kind: MacAddress.lan, via: "Wi\u{2011}Fi")]
-        let internetAddresses = tailscaleAddresses + [
-            MacAddress(host: "home.example.net", port: 17455, kind: MacAddress.internet, via: "Address name"),
-            MacAddress(host: "203.0.113.9", kind: MacAddress.internet, via: "Router"),
-            MacAddress(host: "2001:db8::20", kind: MacAddress.internet, via: "IPv6"),
-        ]
-        func on(_ addresses: [MacAddress], listener: RemoteStatus.Listener = .listening(7455), vpnDown: [String] = [],
-                paired: [PairedDeviceSummary] = [ipad, iphone]) -> RemoteStatus {
-            RemoteStatus(remoteAccess: true, listener: listener, addresses: addresses, vpnDown: vpnDown,
-                         lanAddress: "192.168.1.20", paired: paired)
-        }
-        func internet(_ router: RemoteStatus.Router, _ addresses: [MacAddress]) -> RemoteStatus {
-            var s = on(addresses)
-            s.internetAccess = true
-            s.router = router
-            s.addressName = "home.example.net:17455"
-            return s
-        }
+    /// pane-privacy-<name>: as it starts; without its permissions; the screen dark and the lock on, with everything under
+    /// them (docs/privacy-mode-plan.md, parts 1 and 2); their warnings: no Accessibility, speakers it may not silence, no
+    /// display to take the password at (#298), a lock macOS refused.
+    static func privacyPaneSamples() -> [PrivacyPaneSample] {
+        var both = HostConfig.app
+        both.darkenScreen = .away
+        both.lockAfterSession = true
+        var speakers = both
+        speakers.darkenSilencesSpeakers = true
+        var lockOn = PrivacyLockStatus()
+        lockOn.on = true
+        var noDisplay = lockOn
+        noDisplay.noDisplay = true
+        var failed = lockOn
+        failed.failure = PrivacyPolicy.Words.unavailableReason
+        let none = PermissionState(screenRecording: false, accessibility: false)
         return [
-            RemotePaneSample(name: "off", status: RemoteStatus(lanAddress: "192.168.1.20", paired: [ipad])),
-            RemotePaneSample(name: "tailscale", status: on(tailscaleAddresses)),
-            RemotePaneSample(name: "notconnected", status: on(wifi, vpnDown: ["Tailscale"], paired: [ipad])),
-            RemotePaneSample(name: "novpn", status: on(wifi, paired: [])),
-            RemotePaneSample(name: "internet", status: internet(.address("203.0.113.9"), internetAddresses)),
-            RemotePaneSample(name: "cgnat", status: internet(.carrierNAT("100.72.14.3"), tailscaleAddresses)),
-            RemotePaneSample(name: "doublenat", status: internet(.doubleNAT, tailscaleAddresses)),
-            RemotePaneSample(name: "inuse", status: on(tailscaleAddresses, listener: .portInUse(7455))),
-            RemotePaneSample(name: "keychain",
-                             status: RemoteStatus(identityProblem: "the key couldn’t be read: The user name or passphrase you entered is not correct.")),
+            PrivacyPaneSample(name: "start"),
+            PrivacyPaneSample(name: "nopermissions", permissions: none),
+            PrivacyPaneSample(name: "both", config: both, privacyLock: lockOn),
+            PrivacyPaneSample(name: "warnings", config: speakers, permissions: none, systemAudio: .denied, privacyLock: noDisplay),
+            PrivacyPaneSample(name: "lockfailed", config: both, privacyLock: failed),
         ]
     }
 
@@ -1127,7 +968,7 @@ extension DebugHooks {
                                              port: link.port, again: false)
         }
         func status(_ pairing: RemoteStatus.Pairing, addresses: [MacAddress]? = nil, port: Int = 7455) -> RemoteStatus {
-            RemoteStatus(remoteAccess: true, listener: .listening(port), addresses: addresses ?? tailscaleAddresses,
+            RemoteStatus(remoteAccess: true, listener: .listening(port), addresses: addresses ?? reachable(paired: []).addresses,
                          lanAddress: "192.168.1.20", pairing: pairing)
         }
         let open = RemoteStatus.Pairing.open(requestedBy: nil, expiresAt: expires, triesLeft: 5, lastWrongFrom: nil, byDevice: false)
@@ -1171,4 +1012,22 @@ extension DebugHooks {
         ]
 
     }
+}
+
+/// UserDefaults that save nothing: a dictionary, for the previews (`DebugHooks.previewModel`). Every reader HostSettings
+/// uses is here, since the superclass's look in the saved domains.
+final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:], registered: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] ?? registered[key] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func set(_ value: Int, forKey key: String) { values[key] = value }
+    override func set(_ value: Double, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
+    override func register(defaults: [String: Any]) { registered.merge(defaults) { $1 } }
+    override func bool(forKey key: String) -> Bool { object(forKey: key) as? Bool ?? false }
+    override func integer(forKey key: String) -> Int { object(forKey: key) as? Int ?? 0 }
+    override func double(forKey key: String) -> Double { object(forKey: key) as? Double ?? 0 }
+    override func string(forKey key: String) -> String? { object(forKey: key) as? String }
+    override func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
 }

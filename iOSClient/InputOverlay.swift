@@ -1697,7 +1697,7 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
         switch typing {
         case .keys: return "the Mac types: " + keyboard
         case .text:
-            if !macRepeatsKeys() { return "iPadOS types: the Mac repeats no key (a Sill for Mac before key repeat)" }
+            if !macRepeatsKeys() { return "iPadOS types: the Mac repeats no key (a Ship for Mac before key repeat)" }
             return "iPadOS types: " + (latchedModifiers.isEmpty ? keyboard : "a modifier latched on the key row")
         case .composing: return "the input method composes"
         }
@@ -2501,7 +2501,7 @@ final class KeyboardFrameMonitor: ObservableObject {
                 let kind: DuoPosture.KeyboardChange = duration > 0 ? (did ? .animated : .animating(duration)) : .other
                 let coming = !wasUp
                 if coming { self.cause = .show; self.causeBefore = nil }
-                self.change(coming ? "the keyboard coming" : "a report Sill did not provoke", up: now != nil, kind: kind,
+                self.change(coming ? "the keyboard coming" : "a report Ship did not provoke", up: now != nil, kind: kind,
                             predict: coming)
             }
         }
