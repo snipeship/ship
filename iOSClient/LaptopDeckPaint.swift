@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-// What the laptop deck is made of. The plate is anodised aluminium the colour of deep water, bead-blasted, lit from
-// above; the keys stand in a dark well cut into it; the trackpad is a shallow inset in the same metal.
+// What the laptop deck is made of. The plate is anodised aluminium in the look's finish (DeckTones: the theme's water, or
+// a finish of its own), bead-blasted, lit from above; the keys stand in a dark well cut into it, with a light under them
+// if the person wants one; the trackpad is a shallow inset in the same metal.
 //
 // The caps look like the app's glass and are drawn, not `glassEffect`. Sixty pieces of system glass would each ask the
 // compositor to blur and bend what is behind them, beside a video that already changes sixty times a second, and what is
@@ -10,11 +11,6 @@ import UIKit
 // down costs one layer's contents and no drawing on most frames.
 
 enum DeckPaint {
-    // The metal, from the hinge to the front edge.
-    static let plateTop = Color(hex: 0x1B4A60)
-    static let plateBottom = Color(hex: 0x0C2E3F)
-    static let well = Color(hex: 0x031019)
-
     /// The look of one cap at one moment.
     struct CapState: Hashable {
         var pressed = false
@@ -37,7 +33,9 @@ enum DeckPaint {
 
     /// A cap's picture. `light`: how high on the keyboard it is, 1 at the hinge to 0 at the front, so the whole keyboard is
     /// under one light rather than each key under its own. `modifierWords`: the size of "control", "option" and "command".
-    static func cap(_ key: DeckKey, size: CGSize, state: CapState, light: CGFloat, modifierWords: CGFloat, scale: CGFloat) -> UIImage {
+    /// `glow`: the backlight at this key, which comes up round the cap and through a dark cap's words.
+    static func cap(_ key: DeckKey, size: CGSize, state: CapState, light: CGFloat, modifierWords: CGFloat, scale: CGFloat,
+                    tones: DeckTones, glow: UIColor? = nil) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = false
@@ -49,8 +47,17 @@ enum DeckPaint {
             let shape = UIBezierPath(roundedRect: rect, cornerRadius: radius)
             let space = CGColorSpaceCreateDeviceRGB()
 
+            // The light under it, spilling out all the way round, less when the cap is down on it.
+            if let glow {
+                c.saveGState()
+                c.setShadow(offset: .zero, blur: state.pressed ? 2.5 : 3.6, color: glow.withAlphaComponent(state.pressed ? 0.6 : 0.95).cgColor)
+                glow.setFill()
+                shape.fill()
+                c.restoreGState()
+            }
+
             // The shadow it stands on; pressed, it is down in the well and has none.
-            if !state.pressed {
+            if !state.pressed, glow == nil {
                 c.saveGState()
                 c.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 2.5, color: UIColor.black.withAlphaComponent(0.75).cgColor)
                 UIColor.black.setFill()
@@ -59,14 +66,18 @@ enum DeckPaint {
             }
 
             // The body.
-            var top = mix(0x1D4A5F, 0x2B647E, light)
-            var foot = mix(0x143A4C, 0x1D4E65, light)
+            let side = key.isSide
+            var top = mix(side ? tones.sideTop : tones.capTop, light)
+            var foot = mix(side ? tones.sideFoot : tones.capFoot, light)
             if state.locked {
-                (top, foot) = (UIColor(Palette.accent), mix(0x5DBBE2, 0x5DBBE2, 1))
+                (top, foot) = (UIColor(hex: tones.lockTop), UIColor(hex: tones.lockFoot))
             } else if state.lit {
-                (top, foot) = (mix(0x2486AE, 0x2486AE, 1), mix(0x17648A, 0x17648A, 1))
+                (top, foot) = (UIColor(hex: tones.litTop), UIColor(hex: tones.litFoot))
             }
-            if state.pressed { (top, foot) = (top.scaled(state.locked ? 0.9 : 0.66), foot.scaled(state.locked ? 0.95 : 0.8)) }
+            if state.pressed {
+                let soft = state.locked || tones.lightCaps
+                (top, foot) = (top.scaled(soft ? 0.86 : 0.66), foot.scaled(soft ? 0.93 : 0.8))
+            }
             c.saveGState()
             shape.addClip()
             c.drawLinearGradient(CGGradient(colorsSpace: space, colors: [top.cgColor, foot.cgColor] as CFArray, locations: [0, 1])!,
@@ -101,19 +112,22 @@ enum DeckPaint {
                                  start: rect.origin, end: CGPoint(x: rect.minX, y: rect.maxY), options: [])
             c.restoreGState()
 
-            legend(key, in: rect, state: state, modifierWords: modifierWords)
+            c.saveGState()
+            if let glow, !tones.lightCaps, !state.locked, !state.lit { c.setShadow(offset: .zero, blur: 3, color: glow.withAlphaComponent(0.75).cgColor) }
+            legend(key, in: rect, state: state, modifierWords: modifierWords, tones: tones, glow: glow)
+            c.restoreGState()
         }
     }
 
     // MARK: Legends
 
-    private static func legend(_ key: DeckKey, in rect: CGRect, state: CapState, modifierWords: CGFloat) {
-        let ink: UIColor = state.locked ? UIColor(Palette.deep) : state.lit ? .white : UIColor(Palette.text)
+    private static func legend(_ key: DeckKey, in rect: CGRect, state: CapState, modifierWords: CGFloat, tones: DeckTones, glow: UIColor?) {
+        let ink: UIColor = state.locked ? UIColor(hex: tones.lockInk) : state.lit ? .white : tones.lightCaps ? UIColor(hex: tones.ink) : glow ?? UIColor(hex: tones.ink)
         var strong = ink
         var soft = state.locked ? ink : ink.withAlphaComponent(state.contrast || state.lit ? 1 : 0.86)
         var said = key.legend
         if state.fn {
-            if let other = key.fnLegend { said = other; strong = UIColor(Palette.accent); soft = strong }
+            if let other = key.fnLegend { said = other; strong = state.lit || state.locked ? ink : UIColor(hex: tones.fnInk); soft = strong }
             else if !key.isModifier, !key.isButton { strong = ink.withAlphaComponent(0.34); soft = strong }
         }
         switch said {
@@ -221,11 +235,7 @@ enum DeckPaint {
             .withTintColor(color, renderingMode: .alwaysOriginal)
     }
 
-    private static func mix(_ a: UInt32, _ b: UInt32, _ t: CGFloat) -> UIColor {
-        func part(_ hex: UInt32, _ shift: UInt32) -> CGFloat { CGFloat((hex >> shift) & 0xFF) / 255 }
-        func at(_ shift: UInt32) -> CGFloat { part(a, shift) + (part(b, shift) - part(a, shift)) * t }
-        return UIColor(red: at(16), green: at(8), blue: at(0), alpha: 1)
-    }
+    private static func mix(_ ends: (UInt32, UInt32), _ t: CGFloat) -> UIColor { UIColor(hex: Tone.mix(ends.0, ends.1, Double(min(max(t, 0), 1)))) }
 
     // MARK: The metal
 
@@ -252,6 +262,22 @@ enum DeckPaint {
     }()
 }
 
+private extension DeckKey {
+    /// Not a character: the keys a two-coloured keyboard has in its second colour.
+    var isSide: Bool {
+        switch legend {
+        case .letter, .pair, .blank: return false
+        case .word, .modifier, .symbol: return true
+        }
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+
 private extension UIColor {
     func scaled(_ by: CGFloat) -> UIColor {
         var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
@@ -264,7 +290,7 @@ private extension UIColor {
 /// one under the whole lower half instead, so that the window bar sits on the same piece of metal (`plateAbove`).
 struct LaptopDeckPlate: View {
     var body: some View {
-        LinearGradient(colors: [DeckPaint.plateTop, DeckPaint.plateBottom], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [Color(hex: Look.shared.deck.plateTop), Color(hex: Look.shared.deck.plateLow)], startPoint: .top, endPoint: .bottom)
             .overlay { Image(uiImage: DeckPaint.grain).resizable(resizingMode: .tile) }
             .overlay(alignment: .top) {
                 // The edge at the hinge catches the light.

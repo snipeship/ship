@@ -12,16 +12,48 @@ struct HomeSettings: View {
     let close: () -> Void
     @AppStorage(LaunchConnect.key) private var connectAtLaunch = true
     @State private var signingOut = false
+    /// Look and feel, over the rest, with its way back.
+    @State private var looks = HomeSettings.startsWithLooks
+
+    private static var startsWithLooks: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "SillLooks")
+        #else
+        return false
+        #endif
+    }
 
     private var device: String { StreamClient.deviceWord }
 
     var body: some View {
+        if looks {
+            HomeSheet(title: LookCopy.title, symbol: "chevron.backward", closeLabel: "Back", close: { looks = false }) { LookControls().padding(.top, 6) }
+        } else {
+            settings
+        }
+    }
+
+    private var settings: some View {
         HomeSheet(title: "Settings", symbol: "checkmark", closeLabel: "Done", close: close) {
             VStack(alignment: .leading, spacing: 22) {
+                HomeGroup {
+                    Button { looks = true } label: {
+                        HStack(spacing: 10) {
+                            Text(LookCopy.title).font(.body).foregroundStyle(Palette.text)
+                            Spacer(minLength: 8)
+                            Circle().fill(Palette.accent).frame(width: 16, height: 16).accessibilityHidden(true)
+                            Text(Look.shared.theme.title).font(.body).foregroundStyle(Palette.muted)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .modifier(HomeRow())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 if TailnetNode.isAvailable { tailscale }
                 HomeGroup(foot: "Ship goes back to the last Mac you used. Off, it waits on this screen.") {
                     Toggle(isOn: $connectAtLaunch) { Text("Connect at launch").font(.body) }
-                        .tint(Palette.good)
+                        .tint(Palette.on)
                         .modifier(HomeRow())
                 }
                 HomeGroup(foot: "Tiles keep a picture of each Mac from when you last used it, on this \(device) only. The list shows none.") {
@@ -36,9 +68,6 @@ struct HomeSettings: View {
                         .frame(width: 124)
                     }
                     .modifier(HomeRow())
-                }
-                if AppIconPicker.offered {
-                    HomeGroup(title: "App icon") { AppIconPicker() }
                 }
                 HomeGroup(title: "Privacy", foot: TailnetNode.isAvailable ? TailnetCopy.notAffiliated : nil) {
                     VStack(alignment: .leading, spacing: 10) {

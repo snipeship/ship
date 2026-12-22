@@ -1,6 +1,6 @@
 #!/bin/bash
-# The pictures Settings' App Icon group shows (iOSClient/AppIconPicker.swift, AppIconChoice.previewImageName):
-# each Icon Composer document in Packaging/ (AppIcon.icon, AppIconCommunity.icon, …) rendered by Icon
+# The pictures Look and feel's app icons show (iOSClient/AppIconPicker.swift, AppIconChoice.previewImageName):
+# each Icon Composer document in Packaging/ (AppIcon.icon, AppIconMidnight.icon, …) rendered by Icon
 # Composer's own tool, the squircle and the glass included, in its iOS Default look into
 # iOSClient/Assets.xcassets/<name>Preview.imageset (AppIconChoice.previewImageName says why only that look).
 # Each is 288 pixels square (96 pt at 3x, the largest a tile grows to), turned from the tool's 16 bits a

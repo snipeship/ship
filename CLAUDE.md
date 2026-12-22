@@ -100,7 +100,7 @@ docs/COMPATIBILITY.md (this section until 2026-11-18). In short:
   connected to the VPN"): Tailscale's Go library in the iOS app, version pinned in `Tailscale/go.mod`, built by
   `Scripts/build-tailscale.sh`, never in git. All of it stays behind `TailnetNode`; the app builds and runs
   without it. No auth key in the code, log upload off, the Mac app links none of it. No test signs in to a tailnet.
-- The look is `ShipTheme.swift`: glass for controls only, never over the Mac's picture for more than a moment;
+- The look is `ShipTheme.swift`, its themes `SeaThemes.swift` (never keep a `Palette` colour in a `static let`): glass for controls only, never over the Mac's picture for more than a moment;
   one white primary button a screen; yellow only for what needs the person.
 - Threading in the spike is by hand: capture queue → VT callback thread →
   network queue. Keep it explicit and commented rather than reaching for actors

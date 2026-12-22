@@ -48,14 +48,14 @@ struct HostSettingsPanel: View {
 
     /// The pages a row opens, over the sections, each with its way back.
     enum Page: String {
-        case gestures, files, recording, icon, advanced, privacy, licenses
+        case look, gestures, files, recording, advanced, privacy, licenses
 
         var title: String {
             switch self {
+            case .look: return LookCopy.title
             case .gestures: return "Three-finger gestures"
             case .files: return "Files and clipboard"
             case .recording: return "Recording"
-            case .icon: return "App icon"
             case .advanced: return "Advanced"
             case .privacy: return "Support and privacy"
             case .licenses: return "Licenses"
@@ -66,7 +66,7 @@ struct HostSettingsPanel: View {
         var section: SettingsPane.Section {
             switch self {
             case .gestures: return .controls
-            case .files, .recording, .icon, .advanced: return .device
+            case .look, .files, .recording, .advanced: return .device
             case .privacy, .licenses: return .about
             }
         }
@@ -140,9 +140,6 @@ struct HostSettingsPanel: View {
     @State private var voiceOver = HostSettingsPanel.voiceOverRunning
     /// The Duo's fold across the stream screen, in its space, which the pane shares (StreamScreen, iOS 27.1).
     @Environment(\.duoFold) private var duoFold
-    @Environment(\.duoEnvironment) private var duoEnvironment
-    /// The laptop deck's tick at each key: a foldable's own row.
-    @AppStorage(LaptopDeckSettings.hapticsKey) private var deckHaptics = LaptopDeckSettings.hapticsDefault
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var lit
@@ -170,7 +167,7 @@ struct HostSettingsPanel: View {
     }
 
     /// DEBUG `-SillSettingsScroll <word>`: a section's own name (`mac`, `picture`, `sound`, `controls`, `tailscale`,
-    /// `device`, `about`) starts the rows there, a page's (`gestures`, `files`, `recording`, `icon`, `advanced`,
+    /// `device`, `about`) starts the rows there, a page's (`look`, `gestures`, `files`, `recording`, `advanced`,
     /// `privacy`, `licenses`) opens it, and each older word opens what holds its row now, scrolled to the row where the
     /// page is long.
     private static var start: (page: Page?, section: SettingsPane.Section?, row: String?) {
@@ -183,7 +180,7 @@ struct HostSettingsPanel: View {
         case "pip", "fullscreen": return (nil, .picture, nil)
         case "reverse", "follow", "touch", "holddrag", "pinch", "keys": return (nil, .controls, nil)
         case "clipboard", "clipboardgroup": return (.files, nil, nil)
-        case "appicon": return (.icon, nil, nil)
+        case "appicon": return (.look, nil, LookControls.iconsID)
         case "vdesk": return (.advanced, nil, nil)
         case "hold", "typing": return (.advanced, nil, advancedTouchID)
         case "commands", "lock": return (.advanced, nil, advancedKeysID)
@@ -287,7 +284,7 @@ struct HostSettingsPanel: View {
     /// Deep water, darker toward the bottom, over exactly what the pane covers: it takes every touch there, and none on
     /// the picture's side of the fold.
     @ViewBuilder private func ground(_ l: SettingsPane.Layout) -> some View {
-        let water = LinearGradient(colors: [SettingsInk.groundTop, SettingsInk.groundLow], startPoint: .top, endPoint: .bottom)
+        let water = LinearGradient(colors: [Palette.groundTop, Palette.groundLow], startPoint: .top, endPoint: .bottom)
         Group {
             if l.place == .whole {
                 water.ignoresSafeArea()
@@ -530,7 +527,14 @@ struct HostSettingsPanel: View {
             scroll(l, top: Self.titleLine) {
                 VStack(alignment: .leading, spacing: 0) { rows(page) }.padding(.top, 8)
             }
-            .onAppear { if let row = Self.start.row { reader.scrollTo(row, anchor: .top) } }
+            #if DEBUG
+            // `-SillSettingsScroll`: the jump itself, once the rows have their heights.
+            .task {
+                guard let row = Self.start.row else { return }
+                try? await Task.sleep(for: .seconds(0.6))
+                reader.scrollTo(row, anchor: .top)
+            }
+            #endif
         }
         .overlay(alignment: .topLeading) {
             if l.list != nil {
@@ -802,9 +806,6 @@ struct HostSettingsPanel: View {
             if PhoneKeyRow.offered(phoneArrangement: DuoLayout.phoneArrangement) {
                 ToggleRow(title: "Arrow keys in the key row", isOn: $arrowKeys)
             }
-            if duoEnvironment.hinge != .unknown {
-                ToggleRow(title: LaptopDeckSettings.Copy.hapticsTitle, isOn: $deckHaptics)
-            }
         }
         if !directTouchRowsAct {
             Footer("The whole picture is \(mac)’s trackpad now: drag to move the pointer, tap to click.")
@@ -871,10 +872,8 @@ struct HostSettingsPanel: View {
     @ViewBuilder private var deviceRows: some View {
         SectionTitle("This \(device)")
         Rows {
+            NavRow(title: Page.look.title, value: Look.shared.theme.title, swatch: Palette.accent) { show(.look) }
             ToggleRow(title: "Connect at launch", detail: "Ship opens to the last Mac you used", isOn: $connectAtLaunch)
-            if AppIconPicker.offered {
-                NavRow(title: Page.icon.title, value: AppIconPicker.shown.title, image: AppIconPicker.shown.previewImageName) { show(.icon) }
-            }
             NavRow(title: Page.files.title) { show(.files) }
             NavRow(title: Page.recording.title, value: client.recording.phase == .recording ? "Recording" : nil) { show(.recording) }
             NavRow(title: Page.advanced.title) { show(.advanced) }
@@ -912,7 +911,7 @@ struct HostSettingsPanel: View {
         case .gestures: gesturesPage
         case .files: filesPage
         case .recording: recordingPage
-        case .icon: Rows { AppIconPicker() }
+        case .look: LookControls()
         case .advanced: advancedPage
         case .privacy: privacyPage
         case .licenses: licensesPage
@@ -1223,9 +1222,8 @@ struct HostSettingsPanel: View {
     }
 
     @ViewBuilder private var licensesPage: some View {
-        SectionTitle("Sill")
-        Words(Licenses.sill)
-        Words("Sill is at github.com/Saffsanity/sill. The license follows.")
+        SectionTitle("Ship")
+        Words(Licenses.ship)
         Words(Licenses.apache)
         if TailnetNode.isAvailable {
             SectionTitle("Tailscale", first: false)
@@ -1241,18 +1239,8 @@ struct HostSettingsPanel: View {
     }
 }
 
-// MARK: - Colours of this pane
-
-/// What Settings adds to the palette: its ground, the sea a few fathoms down, and a switch that is on.
-private enum SettingsInk {
-    static let groundTop = Color(hex: 0x0A3044)
-    static let groundLow = Color(hex: 0x041A27)
-    static let row = Color(hex: 0x17435A)
-    static let on = Color(hex: 0x2A9FD0)
-}
-
 private enum Licenses {
-    static let sill = "Ship is a changed version of Sill. Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0, and distributed “as is”, without warranties or conditions of any kind."
+    static let ship = "Based on code copyright 2026 Noah Saffer, and changed since. Licensed under the Apache License, Version 2.0, and distributed “as is”, without warranties or conditions of any kind."
     /// The Apache License itself, and the texts that come with Tailscale's library and what it is built on: whole, as each
     /// asks. Files of the app (LICENSE, Tailscale/NOTICES.txt), read when their page opens.
     static let apache = text("LICENSE", nil)
@@ -1292,7 +1280,7 @@ private struct Rows<Content: View>: View {
                 }
             }
         }
-        .background(SettingsInk.row)
+        .background(Palette.row)
         .clipShape(RoundedRectangle(cornerRadius: RowMetrics.radius, style: .continuous))
     }
 }
@@ -1390,7 +1378,7 @@ private struct ToggleRow: View {
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         Toggle(isOn: $isOn) { RowTitle(title: title, detail: detail, since: since).opacity(enabled ? 1 : 0.45) }
-            .tint(SettingsInk.on)
+            .tint(Palette.on)
             .rowFrame()
     }
 }
@@ -1420,16 +1408,14 @@ private struct ActionRow: View {
 private struct NavRow: View {
     let title: String
     var value: String? = nil
-    var image: String? = nil
+    var swatch: Color? = nil
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 RowTitle(title: title)
                 Spacer(minLength: 8)
-                if let image {
-                    Image(image).resizable().interpolation(.high).frame(width: 28, height: 28).accessibilityHidden(true)
-                }
+                if let swatch { Circle().fill(swatch).frame(width: 16, height: 16).accessibilityHidden(true) }
                 if let value { Text(value).foregroundStyle(Palette.muted).lineLimit(1) }
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted.opacity(0.8))
                     .accessibilityHidden(true)

@@ -832,9 +832,9 @@ enum TourPolicy {
         case (false, true):
             rows.append(row("lock.fill", [strong(holdToLockTitle), plain(", in Settings, lets \(capsSpoken) lock until released.")]))
         }
-        // App Icon (#390): where iOS can change it.
+        // Look and feel: where iOS can change the icon.
         if f.appIcon {
-            rows.append(row("app.badge", [strong(AppIconChoice.Copy.title), plain(", in Settings, changes Ship’s icon on this \(device).")]))
+            rows.append(row("paintpalette", [strong("Look and feel"), plain(", in Settings, has themes, colors and app icons.")]))
         }
         // Darkening the Mac's screen (#400): Sill for Mac's Settings › Devices. Last; set B's rows go before it.
         let darken = newMac

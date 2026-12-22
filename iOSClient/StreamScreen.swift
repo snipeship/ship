@@ -2262,7 +2262,7 @@ struct StreamCover: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(hex: 0x0B4660), Palette.bar], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Palette.veilTop, Palette.bar], startPoint: .top, endPoint: .bottom)
             ViewThatFits(in: .vertical) {
                 VStack(spacing: 20) {
                     Porthole(diameter: 88)

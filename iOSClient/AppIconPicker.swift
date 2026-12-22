@@ -1,57 +1,48 @@
 import SwiftUI
 import UIKit
 
-/// Settings' App Icon group, its categories and pictures (AppIconChoice; Noah, 2026-11-18: "let's have categories that
-/// you scroll through ideally"; docs/app-icons-plan.md): each category's word over a row of its icons, the categories
-/// one under another, a row scrolling sideways when its icons do not fit (larger text, a narrow screen) and starting at
-/// the icon shown. Each icon is its picture over its word, the community's with their credit, the one the Home Screen
-/// shows marked with a ring and a check; each picture is its document as the system draws it in its Default look
-/// (rendered by Icon Composer's own tool, Scripts/app-icon-previews.sh; AppIconChoice.previewImageName says why only
-/// that look). A tap asks iOS for that icon (`UIApplication.setAlternateIconName`), and iOS confirms the change with
-/// its own alert; nothing else changes it. The original comes first, in the first category, one tap away in any
-/// session. It is Settings' App icon page (HostSettingsPanel).
+/// The app icons under Look and feel (AppIconChoice; docs/app-icons-plan.md): each one's picture over its word, the one
+/// the Home Screen shows marked with a ring and a check. Each picture is its document as the system draws it in its
+/// Default look (Scripts/app-icon-previews.sh). A tap asks iOS for that icon (`UIApplication.setAlternateIconName`), and
+/// iOS confirms the change with its own alert; nothing else changes it. The first is the way back.
 ///
-/// DEBUG `-SillAppIcon <choice>|<name>` (a choice's raw value: original, community, windowsill, retroBlue, …):
+/// DEBUG `-SillAppIcon <choice>|<name>` (a choice's raw value: original, midnight, redSky, …):
 /// the harness's stand-in for iOS's alternate icon name (an unknown name too, as iOS could hand one back), so a
 /// photo shows each mark without a change; a tap then moves the stand-in alone. `-SillAppIconFailed 1`: the
 /// refusal's line, as though iOS had said no. `-SillAppIconSet <choice>`: a second after the group appears, the
 /// real call a tap makes, so a photo of the harness's own simulator shows iOS's alert, and a later launch the
 /// icon iOS kept; never with `-SillAppIcon`, whose stand-in it would move instead.
 struct AppIconPicker: View {
-    /// iOS's alternate icon name (nil: the primary icon), read when the group appears and when Sill comes back to
+    /// iOS's alternate icon name (nil: the primary icon), read when the group appears and when Ship comes back to
     /// the front (a change made while Settings was open elsewhere).
     @State private var name: String? = AppIconPicker.currentName()
     /// A change iOS has not answered yet: the pictures wait for it.
     @State private var changing = false
-    /// iOS did not change the icon: the orange line under the categories, until the next tap.
+    /// iOS did not change the icon: the line under the icons, until the next tap.
     @State private var failed = AppIconPicker.startsFailed
     /// The picture's side: 60 pt at the standard text size, growing with it to 96 pt (the previews' 288 pixels
     /// at 3x), so at the accessibility sizes the words grow and the pictures stay whole.
     @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = 60
     private var side: CGFloat { min(scaledSide, 96) }
-    /// A picture's column: room for most words at the footnote's size on one line ("Mac in Hand"; "Point and
-    /// Touch" takes two), and never narrower than the picture and its ring.
-    @ScaledMetric(relativeTo: .footnote) private var scaledColumn: CGFloat = 92
+    /// A picture's column: room for its word at the footnote's size, and never narrower than the picture and its ring.
+    @ScaledMetric(relativeTo: .footnote) private var scaledColumn: CGFloat = 78
     private var column: CGFloat { max(scaledColumn, side + 20) }
 
     /// Whether Settings shows the group: where iOS can change this app's icon.
     static var offered: Bool {
-        AppIconChoice.offered(supportsAlternateIcons: UIApplication.shared.supportsAlternateIcons)
+        #if DEBUG
+        if standIn != nil { return true }       // the harness's pictures, also where the system cannot change an icon
+        #endif
+        return AppIconChoice.offered(supportsAlternateIcons: UIApplication.shared.supportsAlternateIcons)
     }
-
-    /// The icon the Home Screen shows now, for the row that opens the picker.
-    static var shown: AppIconChoice { AppIconChoice.current(alternateIconName: currentName()) }
 
     var body: some View {
         let current = AppIconChoice.current(alternateIconName: name)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(AppIconChoice.Category.allCases.enumerated()), id: \.element) { i, category in
-                if i > 0 {
-                    // The rows' own hairline (HostSettingsPanel's Rows), from the words' inset.
-                    Rectangle().fill(Color.white.opacity(0.09)).frame(height: 0.5).padding(.leading, 18)
-                }
-                shelf(category, current: current)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: column), spacing: 8, alignment: .top)], spacing: 14) {
+                ForEach(AppIconChoice.allCases) { tile($0, selected: $0 == current) }
             }
+            .padding(12)
             if failed {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
@@ -70,8 +61,7 @@ struct AppIconPicker: View {
         }
         #if DEBUG
         .onAppear {
-            print("app icon: \(current.rawValue) shown (\(name.map { "alternate \($0)" } ?? "the primary icon")), categories "
-                  + AppIconChoice.Category.allCases.map { "\($0.title) \($0.choices.count)" }.joined(separator: ", "))
+            print("app icon: \(current.rawValue) shown (\(name.map { "alternate \($0)" } ?? "the primary icon"))")
         }
         .task {
             guard let word = UserDefaults.standard.string(forKey: "SillAppIconSet"), let choice = AppIconChoice(rawValue: word) else { return }
@@ -82,41 +72,7 @@ struct AppIconPicker: View {
         #endif
     }
 
-    /// One category: its word, a header for VoiceOver's rotor, over a row of its icons that scrolls sideways when
-    /// they do not fit, starting at the icon shown when it is this row's (`StartsAt`). The row runs to the group's
-    /// edges, so a picture scrolled away slides under them; its first ring's edge 14 pt in, where the words start.
-    private func shelf(_ category: AppIconChoice.Category, current: AppIconChoice) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(category.title)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 18)
-                .accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(category.choices) { choice in
-                        tile(choice, selected: choice == current)
-                            .frame(width: column)
-                    }
-                }
-                .padding(.horizontal, max(0, 18 - (column - side - 10) / 2))
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .modifier(StartsAt(anchor: Self.startAnchor(category, current: current)))
-        }
-        .padding(.vertical, 12)
-    }
-
-    /// Where a row that does not fit starts: at the icon shown when it is this row's (its first at the leading edge,
-    /// its last at the trailing edge, one between in proportion), else at the row's start.
-    private static func startAnchor(_ category: AppIconChoice.Category, current: AppIconChoice) -> UnitPoint {
-        let choices = category.choices
-        guard let i = choices.firstIndex(of: current), choices.count > 1 else { return .leading }
-        return UnitPoint(x: CGFloat(i) / CGFloat(choices.count - 1), y: 0.5)
-    }
-
-    /// One icon: its picture, ringed and checked when it is Sill's icon now, over its word and credit; one
+    /// One icon: its picture, ringed and checked when it is Ship's icon now, over its word; one
     /// VoiceOver button, selected when it is the one.
     private func tile(_ choice: AppIconChoice, selected: Bool) -> some View {
         Button { choose(choice) } label: {
@@ -143,16 +99,9 @@ struct AppIconPicker: View {
                                 .offset(x: 3, y: 3)
                         }
                     }
-                VStack(spacing: 1) {
-                    Text(choice.title)
-                        .font(.footnote.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(Palette.text)
-                    if let credit = choice.credit {
-                        Text(credit)
-                            .font(.caption2)
-                            .foregroundStyle(Palette.muted)
-                    }
-                }
+                Text(choice.title)
+                    .font(.footnote.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -204,21 +153,6 @@ struct AppIconPicker: View {
         if let standIn { return standIn }
         #endif
         return UIApplication.shared.alternateIconName
-    }
-
-    /// A row's first offset, set once and in that row alone: iOS 18's initial offset, so a row that fits keeps to its
-    /// leading edge and the pane around it never moves (a ScrollViewReader's scrollTo here scrolled the whole pane to
-    /// the row: the harness's photos of 2026-11-29, Settings opened with Houseplant set). On iOS 17 every row starts
-    /// at its start, and the icon shown may need a swipe of its row at the largest text sizes.
-    private struct StartsAt: ViewModifier {
-        let anchor: UnitPoint
-        func body(content: Content) -> some View {
-            if #available(iOS 18.0, *) {
-                content.defaultScrollAnchor(anchor, for: .initialOffset)
-            } else {
-                content
-            }
-        }
     }
 
     #if DEBUG

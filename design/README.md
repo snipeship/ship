@@ -13,39 +13,13 @@
   `icon.json`, over the same pictures. The document has no plain `fill` beside
   its `fill-specializations`: with one, Icon Composer 27 drew the Dark look on its
   own black instead of the document's blue.
-- `AppIcon.svg` — Sill's icon, Classic in Settings now, on the 1024 grid, full square (iOS applies the
-  squircle), flat: an iMac with an iPad tilted in front, the streamed window
-  on the iPad, on a dark gradient. The website's `site/icon.svg` is a copy of
-  it, and it stays the flat original.
+- `theme-icons.py` — writes the seven icons that go with the themes, `Packaging/AppIcon<Theme>.icon`: the same porthole,
+  each with its theme's sea and sight. Then `Scripts/app-icon-previews.sh` for the pictures Look and feel shows.
+- `AppIcon.svg` — Sill's old icon, only the menu bar glyph's geometry and make-app.sh's fallback now.
 
-  The three-direction exploration and the final board live on the design
-  canvas linked from `docs/BRIEF.md`.
-
-- `Packaging/AppIconClassic.icon` — the same icon as an Icon Composer document, so
-  the system draws it in Liquid Glass (2026-11-18, docs/app-icons-plan.md):
-  the SVG's background as the document's fill, and its groups as two layer
-  groups, front to back: the iPad (the window, the screen and camera, the
-  slate body as glass) and the iMac (the screen, the space grey body with its
-  neck and foot as glass). Each layer is a 1024 × 1024 SVG cut from
-  `AppIcon.svg` at the same coordinates; the original's gloss is in the
-  layers' own fills, and its white rims and drop shadows are left to the
-  system (the glass's specular edges and the groups' shadows). The iMac body
-  has a lighter fill for the Clear and Tinted looks only, so the iMac reads
-  there. Ship for Mac's icon is the Porthole (`Scripts/make-app.sh` compiles it with
-  `actool` into `Assets.car` and a masked `AppIcon.icns` for macOS 14–15; a
-  plain `.icns` shows up on macOS 27 shrunk inside a grey tile), and so is the iOS
-  app's primary icon. The iOS app has eleven alternate icons, this one and ten more, each an
-  Icon Composer document in `Packaging/` (Settings › App Icon, in categories;
-  docs/app-icons-plan.md). The community's: `AppIconCommunity.icon` and
-  `AppIconCommunity2.icon`, grub-basket's two designs from pull request #386
-  (a window lifted out of a Mac into an iPhone; an iPhone held open with a Mac
-  on its screen), and `AppIconWindowsill.icon`, joannou's from #430 (a Mac's
-  window lit green at night, a cat on its sill). Sill's own:
-  `AppIconIPadDesktop.icon`, `AppIconLaptopFold.icon` and
-  `AppIconGlassPhone.icon` (devices), `AppIconRetroBlue.icon` and
-  `AppIconRetroSunshine.icon` (a late-1990s computer with a pocket player),
-  `AppIconHouseplant.icon` and `AppIconPointAndTouch.icon`. Render any look of
-  any of them with Icon Composer's command-line tool:
+- Ship for Mac's icon is the Porthole (`Scripts/make-app.sh` compiles it with `actool` into `Assets.car` and a masked
+  `AppIcon.icns` for macOS 14–15; a plain `.icns` shows up on macOS 27 shrunk inside a grey tile), and so is the iOS
+  app's primary icon. Render any look of any icon with Icon Composer's command-line tool:
 
   ```
   "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool" \

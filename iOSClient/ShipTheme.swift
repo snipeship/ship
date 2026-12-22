@@ -20,24 +20,36 @@ extension Color {
     }
 }
 
-/// Deep water, and one light over it. Every text colour here reads at 4.5:1 or better on every surface here.
+/// The look's colours (Look, SeaThemes): deep water in the theme's hue, and one light over it. Read in a view's body, each
+/// redraws that view when the look changes; never keep one in a `static let`. Every text colour here reads at 4.5:1 or
+/// better on every surface here, in every theme and with any accent (Tests/checks/themes).
 enum Palette {
-    static let bar = Color(hex: 0x04202F)          // solid chrome where there is no glass
-    static let control = Color(hex: 0x123647)      // a solid control: rows, fields, a tile
-    static let controlOpen = Color(hex: 0x17597A)  // a control whose thing is showing, a latched key
-    static let accent = Color(hex: 0x8AD8F7)       // links, the lit thing, the shown window's ring
-    static let text = Color(hex: 0xF2F8FA)
-    static let barLabel = Color(hex: 0xD3E2E9)     // the 11pt labels under the bar icons
-    static let muted = Color(hex: 0xA9C0CB)        // section headers, window counts, placeholder
-    static let panel = Color(hex: 0x062332)        // behind the video while there is none, Settings' ground
-    static let trackpad = Color(hex: 0x07293A)     // the portrait trackpad's well
-    static let thumbBody = Color(hex: 0x173A4B)    // thumbnail placeholder
-    static let thumbTitleBar = Color(hex: 0x245068)
-    static let iconFallback = Color(hex: 0x2B566C) // two-letter app badge
-    static let deep = Color(hex: 0x04141D)         // the darkest water: the launch screen, behind everything
+    private static func ink(_ path: KeyPath<Tones, UInt32>) -> Color { Color(hex: Look.shared.tones[keyPath: path]) }
+    static var bar: Color { ink(\.bar) }                    // solid chrome where there is no glass
+    static var control: Color { ink(\.control) }            // a solid control: rows, fields, a tile
+    static var controlOpen: Color { ink(\.controlOpen) }    // a control whose thing is showing, a latched key
+    static var accent: Color { ink(\.accent) }              // links, the lit thing, the shown window's ring
+    static var text: Color { ink(\.text) }
+    static var barLabel: Color { ink(\.barLabel) }          // the 11pt labels under the bar icons
+    static var muted: Color { ink(\.muted) }                // section headers, window counts, placeholder
+    static var panel: Color { ink(\.panel) }                // behind the video while there is none, Settings' ground
+    static var trackpad: Color { ink(\.trackpad) }          // the portrait trackpad's well
+    static var thumbBody: Color { ink(\.thumbBody) }        // thumbnail placeholder
+    static var thumbTitleBar: Color { ink(\.thumbTitleBar) }
+    static var iconFallback: Color { ink(\.iconFallback) }  // two-letter app badge
+    static var deep: Color { ink(\.deep) }                  // the darkest water, behind everything
+    static var groundTop: Color { ink(\.groundTop) }        // Settings' ground, its rows, a switch that is on
+    static var groundLow: Color { ink(\.groundLow) }
+    static var row: Color { ink(\.row) }
+    static var on: Color { ink(\.on) }
+    static var veilTop: Color { ink(\.veilTop) }            // over the streamed window's soft picture
+    static var veilLow: Color { ink(\.veilLow) }
+    // The same in every theme, since each means something.
     static let signal = Color(hex: 0xFFD21F)       // the one yellow: something needs you
     static let good = Color(hex: 0x4ED08A)         // connected, ready
     static let danger = Color(hex: 0xFF9C93)       // sign out, disconnect, an error's words
+    /// Assets' LaunchBackground, which iOS shows before any code runs: the splash starts from it in every theme.
+    static let launch = Color(hex: 0x04141D)
 }
 
 // MARK: - Glass
@@ -45,14 +57,22 @@ enum Palette {
 /// What a control is made of. One place, so that the whole app changes together. The system gives glass its own
 /// look under Reduce Transparency and Increase Contrast, so nothing here reads either.
 enum ShipGlass {
+    /// The person's choice: frosted, clear with a breath of dark so white words hold, or in the accent.
+    private static var base: Glass {
+        switch Look.shared.glass {
+        case .frosted: return .regular
+        case .clear: return .clear.tint(Palette.deep.opacity(0.3))
+        case .tinted: return .regular.tint(Palette.controlOpen.opacity(0.42))
+        }
+    }
     /// A control at rest.
-    static let control = Glass.regular.interactive()
+    static var control: Glass { base.interactive() }
     /// A control whose thing is showing (a drawer, a keyboard, a latched key).
-    static let open = Glass.regular.tint(Palette.controlOpen.opacity(0.85)).interactive()
+    static var open: Glass { .regular.tint(Palette.controlOpen.opacity(0.85)).interactive() }
     /// A piece that only holds others or shows words: no reaction to touch.
-    static let plate = Glass.regular
+    static var plate: Glass { base }
     /// Over the Mac's picture, which is often a white page: a darker plate, so white words stay readable.
-    static let overPicture = Glass.regular.tint(Palette.bar.opacity(0.55))
+    static var overPicture: Glass { .regular.tint(Palette.bar.opacity(0.55)) }
 }
 
 extension View {

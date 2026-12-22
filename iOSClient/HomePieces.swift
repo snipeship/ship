@@ -234,7 +234,9 @@ struct MacPicture: View {
 struct HomePlate: ViewModifier {
     var radius: CGFloat = 34
     func body(content: Content) -> some View {
-        content.shipPlate(RoundedRectangle(cornerRadius: radius, style: .continuous), overPicture: true)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        // A shade over the glass, not in its tint, which the system softens: Red Sky's horizon is a sunset's orange.
+        content.background(Palette.bar.opacity(0.42), in: shape).shipPlate(shape, overPicture: true)
     }
 }
 

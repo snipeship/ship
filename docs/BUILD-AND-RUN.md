@@ -16,6 +16,12 @@ Scripts/app-icon-previews.sh [--looks DIR]   # Settings' pictures of every icon 
 
 Its harness arguments (DEBUG builds; the rest are under "Debug harness" below):
 - `-SillSeaTime dawn|day|dusk|night`: the sea's time of day, in place of the clock's.
+- `-SillLooks 1`: with `-SillConnectCase homesettings`, Settings open at Look and feel.
+- A look for one run, by its settings: `-Sill.theme midnight|northernLights|redSky|lagoon|fog|violetHour|lighthouse|own`,
+  `-Sill.accent FFA9C6`, `-Sill.glass frosted|clear|tinted`, `-Sill.keyFinish theme|black|snow|sand`,
+  `-Sill.backlight off|accent|rainbow` (SeaThemes.swift has every key).
+- `-SillLookAfter redSky,sand,off,FFA9C6`: that look a second after launch, as taps set it, nothing kept: the picture
+  must be the one a launch in that look gives.
 - `-SillTailnet off|starting|signin|again|approval|connected|relayed|failed`: a stand-in for Ship's own Tailscale
   connection, two Macs listed once it is connected. Nothing is contacted.
 - `-SillSplash 1`: the launch splash in the harness, which leaves it out otherwise; `0` leaves it out of the normal app.
@@ -129,7 +135,6 @@ Scripts/release-ios.sh                  # the iOS app for App Store Connect: arc
 Scripts/release-ios.sh --bump --upload  # Noah: the next build to TestFlight (docs/release-checklist.md, TestFlight; --privacy-report, --print-version); the export and upload stopped past 10 and 15 min and tried once more; --asc PATH: a compiled Scripts/asc.swift to ask App Store Connect before an upload's second try
 Scripts/make-dmg.sh --sign - .build/Sill.app .build/Sill.dmg   # the download's disk image of any build, ad hoc (release.sh makes the real one)
 Scripts/app-icon-previews.sh [--looks DIR]   # Settings' App Icon pictures from Packaging/*.icon (ictool, iOS Default look, 288 px at 8 bits; DIR: every look of each, iOS and macOS)
-python3 -m http.server 8000 --directory site   # the website at http://localhost:8000
 Scripts/encoder-check/run.sh            # the encoder checks that never touch an encoder (safe while Sill.app streams)
 Scripts/menu-check/run.sh               # the menus' reader and mirror against Scripts/menufixture.swift, no host, no encoder (needs Accessibility)
 Scripts/restore-probe/run.sh            # TEST ONLY: a window Sill sized goes back, against a window of its own (needs Accessibility, Screen Recording, an unlocked screen)
@@ -470,11 +475,10 @@ This iPad group; the mock Mac takes gestures, and a pen, in every case but `lega
 to its Reverse Scrolling switch; `hold` to its Hold to Show Window Controls stepper; `pencil` to an
 iPad's Pencil Pressure and Tilt row, off unless `-Sill.pencilPressure 1` turns it on for one run, in the
 normal app too, and then the three under it, `-Sill.pencilIgnoreFingers 0`, `-Sill.pencilSmoothing 1`
-and `-Sill.pencilBrushOutline 1` setting them; `appicon` to the
-App Icon group over the version, docs/app-icons-plan.md), `-SillAppIcon <choice>|<name>` (that
-group's stand-in for iOS's alternate icon name: a choice's raw value, `original` (Porthole), `classic`, `community`, `community2`,
-`windowsill`, `ipadDesktop`, `laptopFold`, `glassPhone`, `retroBlue`, `retroSunshine`, `houseplant` or
-`pointAndTouch`, or an unknown name; a tap moves the stand-in alone),
+and `-Sill.pencilBrushOutline 1` setting them; `look` to the
+Look and feel page and `appicon` to its app icons, docs/app-icons-plan.md), `-SillAppIcon <choice>|<name>` (that
+group's stand-in for iOS's alternate icon name: a choice's raw value, `original`, `midnight`, `northernLights`,
+`redSky`, `lagoon`, `fog`, `violetHour` or `lighthouse`, or an unknown name; a tap moves the stand-in alone),
 `-SillAppIconFailed 1` (its line for a change iOS refused), `-SillAppIconSet <choice>` (a tap's
 real call a second after the group appears: iOS's alert in a photo, the icon iOS keeps at the next launch;
 the console's `app icon: …` lines say what happened),

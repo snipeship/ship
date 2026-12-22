@@ -1,5 +1,8 @@
 # The app icon in Liquid Glass, and a choice of icons
 
+**Since 2026-12-22 the icons below are gone.** Ship's are the porthole and seven more, one for each theme, under Look and
+feel (docs/steps/2026-12-22-ship-themes.md). How iOS changes an icon, and the check, are as this plan has them.
+
 2026-11-18, branch `app-icons`, made from `settings-pane` (the whole-screen Settings, itself on main at 8dbbb50,
 0.6.3) because the App Icon group sits in that pane's part for this device, beside the version. #393 merged on
 2026-11-24 and the pull request's base is main; main came in again on 2026-11-29 (dbd9ec65), and with it the second

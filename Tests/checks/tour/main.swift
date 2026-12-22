@@ -1103,7 +1103,7 @@ let W4on = "Hold to Lock Modifiers is on: hold cmd, opt, ctrl or shift a second 
 let W4off = "Hold to Lock Modifiers, in Settings: hold cmd, opt, ctrl or shift a second to keep it on."
 let W4onVO = "Hold to Lock Modifiers is on: Command, Option, Control or Shift can lock with their Lock until released action."
 let W4offVO = "Hold to Lock Modifiers, in Settings, lets Command, Option, Control or Shift lock until released."
-let W5icon = "App Icon, in Settings, changes Ship’s icon on this iPad."
+let W5icon = "Look and feel, in Settings, has themes, colors and app icons."
 let W6rec = "Start Recording, in Settings, records the picture to Files › Recordings."
 let W7files = "Send Files and Send Photos, in Settings, send them to Mac mini."
 let W8dark = "Darken Mac mini’s screen while you use it: Ship on Mac mini, Settings › Devices."
@@ -1300,9 +1300,9 @@ let newPad = words(.whatsNew, L, features: newPadOn)
 check(newPad.title == "What’s New in Ship 0.7" && newPad.subtitle == nil && newPad.hint == "The last button in the bar." && TourPolicy.whatsNewRelease == "0.7",
       "What's New: title, no subtitle, the Settings button's hint")
 check(texts(newPad) == [W1apps, W3direct, W4off, W5icon, W8dark], "What's New on an iPad: \(texts(newPad))")
-check(newPad.rows.map(\.symbol) == ["rectangle.dashed", "hand.point.up.left", "lock.fill", "app.badge", "eye.slash"], "What's New's symbols")
+check(newPad.rows.map(\.symbol) == ["rectangle.dashed", "hand.point.up.left", "lock.fill", "paintpalette", "eye.slash"], "What's New's symbols")
 check(newPad.rows.map { $0.spans.filter(\.strong).map(\.text) }
-      == [["Virtual Desktop", "Desktop"], ["Touch mode"], ["Hold to Lock Modifiers"], ["App Icon"], ["Darken"]],
+      == [["Virtual Desktop", "Desktop"], ["Touch mode"], ["Hold to Lock Modifiers"], ["Look and feel"], ["Darken"]],
       "What's New names each feature as its screen does")
 check(newPad.rows[2].spoken == "Hold to Lock Modifiers, in Settings: hold Command, Option, Control or Shift a second to keep it on.", "the caps read by name")
 let newPhone = words(.whatsNew, F, device: "iPhone", features: newOn)
@@ -1378,7 +1378,7 @@ func source(_ path: String) -> String { (try? String(contentsOfFile: path, encod
 /// A name as a row writes it: the same words, a capital on the first alone.
 func sentence(_ name: String) -> String { name.prefix(1) + name.dropFirst().lowercased() }
 check(source("iOSClient/HostSettingsPanel.swift").contains("AdaptiveRow(title: \"\(sentence(TourPolicy.touchModeTitle))\", since: nil, selection:")
-      && TouchMode.trackpad.title == "Trackpad" && AppIconChoice.Copy.title == "App Icon", "Touch Mode's row, its Trackpad and App Icon as Settings writes them")
+      && TouchMode.trackpad.title == "Trackpad" && source("iOSClient/LookControls.swift").contains("static let title = \"Look and feel\""), "Touch Mode's row, its Trackpad and Look and feel as Settings writes them")
 check(source("iOSClient/KeyChords.swift").contains("static let title = \"\(TourPolicy.holdToLockTitle)\"")
       && source("iOSClient/KeyChords.swift").contains("static let lockAction = \"\(TourPolicy.holdToLockAction)\""), "Hold to Lock Modifiers and its action as ModifierLock words them")
 check(source("iOSClient/RecordingPolicy.swift").contains("static let start = \"\(TourPolicy.startRecordingTitle)\"")
@@ -1404,7 +1404,7 @@ check(basicsRun(L, device: "iPad", features: iPadOn).map(\.rows.count) == [4, 3,
 check(wordCount(basicsRun(L, device: "iPad", features: iPadOn)) == 134 && wordCount(basicsRun(P, device: "iPad", features: iPadOn)) == 170
       && wordCount(basicsRun(F, device: "iPhone", features: iPhoneOn)) == 176 && wordCount(basicsRun(L, device: "iPhone", features: iPhoneOn)) == 128,
       "the basics' words: \(wordCount(basicsRun(L, device: "iPad", features: iPadOn))) on an iPad on its side, \(wordCount(basicsRun(P, device: "iPad", features: iPadOn))) upright, \(wordCount(basicsRun(F, device: "iPhone", features: iPhoneOn))) on an iPhone upright, \(wordCount(basicsRun(L, device: "iPhone", features: iPhoneOn))) on its side")
-check(wordCount([words(.whatsNew, L, features: newPadOn)]) == 80 && wordCount([words(.whatsNew, F, device: "iPhone", features: newOn)]) == 80,
+check(wordCount([words(.whatsNew, L, features: newPadOn)]) == 81 && wordCount([words(.whatsNew, F, device: "iPhone", features: newOn)]) == 81,
       "What's New's words: \(wordCount([words(.whatsNew, L, features: newPadOn)])) on an iPad, \(wordCount([words(.whatsNew, F, device: "iPhone", features: newOn)])) on an iPhone")
 var mostRows = 0, mostNew = 0, mostWords = 0
 // The screens a device has: an iPad on its side and upright (the halves); an iPhone on its side and upright (with

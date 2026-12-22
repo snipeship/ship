@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><clipPath id="p"><circle cx="512" cy="512" r="378"/></clipPath><clipPath id="sky"><path d="M135.0 540A378 378 0 1 1 889.0 540Z"/></clipPath><linearGradient id="w" gradientUnits="userSpaceOnUse" x1="512" y1="540" x2="512" y2="890"><stop offset="0" stop-color="#142536"/><stop offset="1" stop-color="#000000"/></linearGradient></defs><path d="M135.0 540H889.0A378 378 0 0 1 135.0 540Z" fill="url(#w)"/>
+<path d="M160.1 650Q512 684 863.9 650A378 378 0 0 1 160.1 650Z" fill="#000000" fill-opacity=".28"/>
+<path d="M207.5 736Q512 696 816.5 736A378 378 0 0 1 207.5 736Z" fill="#000000" fill-opacity=".28"/>
+</svg>

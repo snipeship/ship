@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><clipPath id="p"><circle cx="512" cy="512" r="378"/></clipPath><clipPath id="sky"><path d="M135.0 540A378 378 0 1 1 889.0 540Z"/></clipPath><linearGradient id="s" gradientUnits="userSpaceOnUse" x1="512" y1="134" x2="512" y2="540"><stop offset="0" stop-color="#128AA0"/><stop offset="0.6" stop-color="#8FE3DE"/><stop offset="1" stop-color="#E4FBF1"/></linearGradient><radialGradient id="h" gradientUnits="userSpaceOnUse" cx="580" cy="495" r="300"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient></defs><circle cx="512" cy="512" r="378" fill="url(#s)"/>
+<circle cx="512" cy="512" r="378" fill="url(#h)"/>
+</svg>

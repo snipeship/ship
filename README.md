@@ -3,9 +3,8 @@
 # Ship
 
 Your Mac on your iPhone. Ship shows one window, or the whole desktop, and turns your touches and keys into the Mac's.
-It is made for iPhone Duo first and runs on any iPhone or iPad with iOS 26. It is a personal fork of
-[Sill](https://github.com/Saffsanity/sill), renamed and redesigned, for its owner's own devices. There is no App Store
-version, no account with Ship and no Ship server.
+It is made for iPhone Duo first and runs on any iPhone or iPad with iOS 26. It is a personal
+app, for its owner's own devices. There is no App Store version, no account with Ship and no Ship server.
 
 ## A laptop, on iPhone Duo
 
@@ -15,6 +14,17 @@ rather point than type, the trackpad takes the whole lower half.
 
 Hold it like a book, open it flat or close it, and the picture and the controls move to suit. Nothing you touch sits
 on the fold, and folding never ends the session.
+
+## Make it yours
+
+**Settings › Look and feel** changes how Ship looks while you watch:
+
+- **Nine themes.** Open Sea follows the time of day. Midnight is true black. Northern Lights, Red Sky, Lagoon, Harbor
+  Fog, Violet Hour and Lighthouse each have their own sea, sky and glass. Your Own grows from any color you pick.
+- **An accent color** and three kinds of glass.
+- **The laptop's keyboard**: four finishes, a backlight in your accent or a rainbow, how hard the keys tap back, and
+  key sounds.
+- **An app icon** for every theme but your own.
 
 ## Tailscale, without the VPN
 
@@ -32,7 +42,7 @@ You need a Mac with macOS 14 or later, an iPhone or iPad with iOS 26 or later, X
 team, and Tailscale on the Mac. Ship's own Tailscale connection also needs [Go](https://go.dev) 1.27.4 or later to build.
 
 1. **The Mac.** Run `Scripts/make-app.sh --install --open`. It builds Ship, signs it with your Apple Development
-   identity and puts it in Applications. A running Ship or Sill quits first, so any session ends. Allow Screen Recording
+   identity and puts it in Applications. A running Ship quits first, so any session ends. Allow Screen Recording
    and Accessibility when it asks.
 2. **Tailscale for the iPhone.** Run `Scripts/build-tailscale.sh`. It builds the library from the version pinned in
    `Tailscale/go.mod`. The result is not in git. A build without it still works through the Tailscale app.
@@ -44,9 +54,6 @@ team, and Tailscale on the Mac. Ship's own Tailscale connection also needs [Go](
 If your tailnet has access rules, let the iPhone's new device reach the Mac on TCP port 7455. Don't forward that port on
 your router. To take away a lost iPhone's access, remove it in Ship's Settings on the Mac, under Devices.
 
-Coming from Sill? The first install replaces it. The identifiers are the same, so your pairing and the Mac's permissions
-should carry over.
-
 ## Good to know
 
 - The Mac has to be awake, with Ship running. After a restart, someone has to log in first.
@@ -57,21 +64,18 @@ should carry over.
 
 ## Why the code says sill
 
-The name changed only where a person reads it. The Xcode project, types, bundle identifiers, keychain items, settings
-keys, `sill://` links and the wire keep their old names on purpose, so paired devices stay paired, macOS keeps its
-permissions, and changes from Sill can still be merged.
+Ship began as a fork of an app called Sill, and the name changed only where a person reads it. The Xcode project, types, bundle identifiers, keychain items, settings
+keys, `sill://` links and the wire keep their old names on purpose, so paired devices stay paired and macOS keeps its
+permissions.
 
 ## Working on it
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers building and testing, [docs/LAYOUT.md](docs/LAYOUT.md) says what every
-file is, and [docs/BUILD-AND-RUN.md](docs/BUILD-AND-RUN.md) lists every command and test argument. The site, the release
-scripts and the older notes in `docs/` describe Sill as its author publishes it.
+file is, and [docs/BUILD-AND-RUN.md](docs/BUILD-AND-RUN.md) lists every command and test argument. The release scripts
+and the older notes in `docs/` are from before the fork and describe Sill.
 
 ## Credit and license
 
-Ship is built on Sill, by [Noah Saffer](https://github.com/Saffsanity) and its contributors. If you want the published
-app, or want to support the work, go to [Sill](https://github.com/Saffsanity/sill).
-
-Like Sill, Ship is under the [Apache License 2.0](LICENSE). Copyright 2026 Noah Saffer. Changed in this fork: the name and
-icon, the design, the iPhone Duo laptop, and the way it connects. Tailscale's library, built into the iPhone app, is
+Ship is under the [Apache License 2.0](LICENSE). It is based on Sill, copyright 2026 Noah Saffer, which has the same
+license. Changed in this fork: the name and icons, the design and its themes, the iPhone Duo laptop, and the way it connects. Tailscale's library, built into the iPhone app, is
 under the BSD 3-Clause license. Ship is not affiliated with Tailscale Inc.

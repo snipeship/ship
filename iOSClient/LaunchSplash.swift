@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first second of a cold launch: the porthole. It rises out of the dark the launch screen shows (Palette.deep), its
+/// The first second of a cold launch: the porthole. It rises out of the dark the launch screen shows (Palette.launch), its
 /// horizon tips and finds its level, the sea in it comes up to the time of day, and then it opens: the pane grows past
 /// the screen's edges, and what is in it is the home screen's own sea, the same drawing at the same place, so there is no
 /// cut. When a Mac is already on screen by then, the pane opens onto that instead.
@@ -36,10 +36,10 @@ struct LaunchSplash: View {
         let anchor = UnitPoint(x: port.center.x / max(1, full.width), y: port.center.y / max(1, full.height))
         ZStack(alignment: .topLeading) {
             if reduceMotion {
-                Palette.deep
+                Palette.launch
             } else {
                 // Dark until the sea is up, and gone at the end only where a Mac's picture is what the pane opens onto.
-                Palette.deep.opacity(open && ontoStream ? 0 : 1)
+                Palette.launch.opacity(open && ontoStream ? 0 : 1)
                 // The home screen's own sea, with enough of it past the edges for the tilt.
                 SeaScene(horizon: layout.horizon, sun: layout.sun, bleed: max(full.width, full.height) * 0.22)
                     .frame(width: full.width, height: full.height)
@@ -48,7 +48,7 @@ struct LaunchSplash: View {
                     .offset(y: level ? 0 : r * 0.35)
                     .opacity(open && ontoStream ? 0 : risen ? 1 : 0)
                 // The dark around the pane. It hides the sea's own edges while that is tilted and small.
-                Porthole.Around(center: port.center, radius: radius).fill(Palette.deep, style: FillStyle(eoFill: true))
+                Porthole.Around(center: port.center, radius: radius).fill(Palette.launch, style: FillStyle(eoFill: true))
                 PortholeRim(diameter: port.diameter)
                     .frame(width: port.diameter, height: port.diameter)
                     .scaleEffect(radius / r)

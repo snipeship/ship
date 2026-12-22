@@ -8,11 +8,16 @@ file, type and target keeps its name.
 ## Ship's own files (2026-12-21)
 
 What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/2026-12-21-ship.md says why.
+- `SeaThemes.swift` — the looks as numbers: `SeaTheme` (nine), its `Tones` and `Scenery`, `Tone` (the colour
+  arithmetic), the accent, the glass, the keyboard's finishes, backlight and feel. Pure, `Tests/checks/themes`.
+- `Look.swift` — `Look.shared`, what the person chose, kept in the settings; `Palette` reads it, so a change shows at
+  once everywhere. Never keep a Palette colour in a `static let`: it would hold the theme of that moment.
+- `LookControls.swift` — the Look and feel page, the same in the home screen's Settings and in a session's.
 - `ShipTheme.swift` — the look in one place: `Palette`, `ShipGlass` with `shipGlass` (a control) and `shipPlate`
   (what holds others), `shipTitle`, the two button styles (`.shipPrimary`, one a screen, and `.shipSecondary`) and
   `ShipRoundButton`. Paint only: frames, hit areas and held keys stay the caller's.
-- `SeaScene.swift` — the view through the porthole, drawn once a size: `SeaScene`, `SeaTime` (dawn, day, dusk or
-  night by the device's clock), `Porthole` and `PortholeRim`. The icon is the same scene (`Packaging/AppIcon.icon`).
+- `SeaScene.swift` — the view through the porthole, drawn once a size, in the theme's colours with its sights
+  (moon, aurora, fog, island, lighthouse): `SeaScene`, `Porthole` and `PortholeRim`. The icon is the same scene (`Packaging/AppIcon.icon`).
 - `AmbientBackdrop.swift` — what the stream's glass sits on: a small, still blur of the streamed window under sea
   blue, made once a window and never from the live video.
 - `LaunchSplash.swift` — a cold launch's first second: the porthole finds its level and opens onto the home screen,
@@ -798,13 +803,8 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   git-ignored; docs/keychain-plan.md), and `ExportOptions-appstore.plist`, how
   the iOS app's archive is exported for App Store Connect. `AppIcon.icon`, the
   porthole as an Icon Composer document (Liquid Glass; both apps' primary
-  icon, make-app.sh's and the iOS project's, A1C0/F1C0), and the iOS app's eleven
-  alternates, each `AppIcon<Name>.icon`: Sill's own icon until 2026-12-21, `AppIconClassic.icon`
-  (A1CD/F1CD); the community's, `AppIconCommunity.icon` and
-  `AppIconCommunity2.icon` (grub-basket's two from #386, A1C1/F1C1 and A1C5/F1C5) and
-  `AppIconWindowsill.icon` (joannou's, #430, A1C4/F1C4); Sill's own, `AppIconIPadDesktop`,
-  `AppIconLaptopFold`, `AppIconGlassPhone`, `AppIconRetroBlue`, `AppIconRetroSunshine`,
-  `AppIconHouseplant` and `AppIconPointAndTouch` (A1C6/F1C6 to A1CC/F1CC, in that order);
+  icon, make-app.sh's and the iOS project's, A1C0/F1C0), and the iOS app's seven
+  alternates, one for each theme but Your Own, each `AppIcon<Theme>.icon` written by `design/theme-icons.py`;
   `Scripts/app-icon-previews.sh` renders Settings' pictures of them, each one's Default look
   (docs/app-icons-plan.md). `Scripts/release-ios.sh`
   makes the iOS app's build: the Release archive (automatic signing on team
@@ -1144,28 +1144,6 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   `--status`, `--etag`, `--draft`, `--prerelease`, `--html-url`, `--body`,
   `--big`, `--slow`, `--reset`, `--redirect`, `--set-cookie`,
   `--all-headers`; `GET /__control?key=value` changes them while it runs).
-- `site/` — the website, for GitHub Pages at the domain in `site/CNAME`:
-  `index.html`, `download.html` (links the newest GitHub Release's `Sill.dmg`
-  and `Sill.dmg.sha256`; never edited per release), `privacy.html` (the policy
-  App Store Connect and the app link to), `support.html`, `contribute.html` (how to sponsor,
-  the public sponsors and the contributors by name, the rules for a pull request; linked from
-  every page's header and footer, README's Tips and Contributing, FUNDING.yml's custom link and
-  the issue chooser; its names refreshed with each release, docs/release-checklist.md), `terms.html` (the terms of service: the
-  Apache license, Apple's EULA for the App Store copy, no warranty, no fees;
-  linked in every footer), `style.css` (system
-  fonts, light and dark) `icon.svg` (a copy of design/AppIcon.svg) and `preview.jpg` (the
-  1200 × 630 share image that the Open Graph and Twitter card tags in every
-  page's head name). No
-  scripts and nothing loaded from elsewhere: every page's
-  Content-Security-Policy is `default-src 'none'`. Links are relative and
-  name a file (`download.html`; Home is `index.html`, since `./` opens nothing
-  from the folder), so it renders from the folder; GitHub Pages also serves
-  each page without `.html`, the form the app and App Store Connect use
-  (`/download`, `/privacy`, `/support`). Remote Access paragraphs sit between
-  `<!-- Remote Access` and `<!-- /Remote Access -->`, to cut for a release
-  without it. `docs/release-checklist.md` is the order of work: the one-time
-  setup (Developer ID, notary credentials, hosting and DNS, the App Store
-  Connect record) and every release's steps.
 - `Sources/PenProbe/` — step 0 of docs/pencil-pressure-plan.md, not shipped: posts three test
   strokes of synthesized tablet events where the pointer is (only with `--post-to-this-mac`), to
   see whether drawing apps take pressure and tilt; `--canvas` is a window that draws and prints
@@ -1399,12 +1377,10 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   them, CFBundleShortVersionString and CFBundleVersion cleaned: "Sill 0.6.2 (1400)", spoken "Sill version 0.6.2,
   build 1400"; pure, `Tests/checks/version-label`; pbxproj AE01/FE01; `VersionLine` in ContentView.swift shows it,
   with Copy on a long press, at the bottom of the connect screen's footer and as the Settings panel's last line),
-  `AppIconChoice` (the Home Screen icon, the person's choice: Porthole, the primary, or one of eleven alternates,
-  Classic (Sill's), the community's three and Sill's other seven; their categories, Ship, Community, Devices, Retro and Playful; which
-  shows for any name iOS keeps, what a tap asks; pure, `Tests/checks/app-icon`, which checks the project's icon
-  wiring and the previews too; pbxproj A1C2/F1C2; docs/app-icons-plan.md) and `AppIconPicker` (Settings' App Icon
-  group beside the version: a row of icons a category, each row scrolling sideways when they do not fit, each icon's
-  Default look as the system draws it, `setAlternateIconName`; A1C3/F1C3),
+  `AppIconChoice` (the Home Screen icon, the person's choice: the porthole, the primary, or one of the seven that go with
+  the themes; which shows for any name iOS keeps, what a tap asks; pure, `Tests/checks/app-icon`, which checks the
+  project's icon wiring and the previews too; pbxproj A1C2/F1C2; docs/app-icons-plan.md) and `AppIconPicker` (the icons
+  under Look and feel, each one's Default look as the system draws it, `setAlternateIconName`; A1C3/F1C3),
   `PictureFit` (where the picture is drawn in its pane: aspect-fit in its middle, but one for one from its top-left
   pixel where the picture is the pane's own pixels less at most two a side, so an iPhone's pixel-for-pixel Virtual
   Desktop is never scaled by a hair; the stream view's frame, the pointer sprite and every touch ask it; pure,
@@ -1747,16 +1723,8 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   (live since 2026-10-10), requirements, how it works, tips, building from
   source in brief,
   contributing, the license. `LICENSE` — the Apache License 2.0.
-  `design/screenshots/` — the README's screenshots: the App Store's iPad set at
-  half size. Their raw URLs go to open-source app lists: keep the names. `ipad-3.jpg` ("Sharp and
-  smooth", the settings panel) is out of the README and the App Store since 0.7.0, kept for its URL.
-  `.github/FUNDING.yml` — the Sponsor button: GitHub Sponsors, Buy Me a
-  Coffee and Ko-fi (since 2026-12-14). Tip links live there, in the
-  README's Tips and on the site (its home page, contribute page and terms), never in the iOS app:
-  a platform added to one is added to all of them. `SECURITY.md` — how to
-  report a vulnerability (support@getsill.app, never a public issue) and what
-  is in scope. `.github/ISSUE_TEMPLATE/` — issue forms: a bug report, an idea,
-  a question, no blank issue. `.gitignore` also leaves out signing keys,
+  `design/screenshots/` — Sill's App Store screenshots, not shown anywhere now. `SECURITY.md` — what lets a device
+  in, and what to do when one is lost. `.gitignore` also leaves out signing keys,
   profiles, keychains and design/reel/.
 - `.github/workflows/` — GitHub Actions on the `xcode-27` runner (macOS 27
   with Xcode 27, a public preview; the only image with Xcode 27). `ci.yml`:

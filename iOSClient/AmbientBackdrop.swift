@@ -36,7 +36,7 @@ struct AmbientBackdrop: View {
                     .transition(.opacity)
                     .id(ObjectIdentifier(shown))
             }
-            LinearGradient(colors: [Color(hex: 0x0B4660, opacity: 0.74), Color(hex: 0x052C42, opacity: 0.86)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Palette.veilTop.opacity(0.74), Palette.veilLow.opacity(0.86)], startPoint: .top, endPoint: .bottom)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -103,6 +103,7 @@ struct StreamBackdrop: View {
 
     private var look: (image: UIImage?, source: AnyHashable) {
         if client.lockWhy != nil, !client.lockView { return (nil, "locked") }
+        if !Look.shared.windowColour { return (nil, "water") }
         if case .window(let id) = client.active { return (client.thumbnails[id], id) }
         return (client.windows.first.flatMap { client.thumbnails[$0.id] }, "desktop")
     }

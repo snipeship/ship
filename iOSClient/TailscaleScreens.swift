@@ -73,7 +73,7 @@ struct SetupScreen<Actions: View>: View {
         // horizon at the highest, so the sky stays clean, unless a long list pushed the words up into it.
         .background {
             GeometryReader { geo in
-                let deep = SeaTime.now.colors.waterDeep
+                let deep = Look.shared.scenery.colors.waterDeep
                 let top = geo.frame(in: .named(Self.space)).minY
                 let line = layout.full.height * layout.horizon - layout.insets.top
                 let start = top >= line ? max(line, top - 56) : top - 90

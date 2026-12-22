@@ -1,3 +1,4 @@
+import AudioToolbox
 import SwiftUI
 import UIKit
 import StreamProtocol
@@ -20,14 +21,8 @@ struct LaptopDeckPad {
 enum LaptopDeckSettings {
     /// The large trackpad rather than the keyboard, as it was left.
     static let largeTrackpadKey = "Sill.laptopDeckLargeTrackpad"
-    /// A tick under the finger at each key: this device's own switch, on unless turned off.
+    /// What the key's feel was before the looks (KeyFeel.stored): a switch, on unless turned off.
     static let hapticsKey = "Sill.laptopDeckHaptics"
-    static let hapticsDefault = true
-
-    enum Copy {
-        static let hapticsTitle = "Keyboard Haptics"
-        static let hapticsFootnote = "Feel a light tick at each key of the laptop keyboard."
-    }
 }
 
 struct LaptopDeck<Pad: View>: View {
@@ -48,24 +43,25 @@ struct LaptopDeck<Pad: View>: View {
     @ViewBuilder let trackpad: (LaptopDeckPad) -> Pad
 
     @AppStorage(LaptopDeckSettings.largeTrackpadKey) private var largeTrackpad = false
-    @AppStorage(LaptopDeckSettings.hapticsKey) private var haptics = LaptopDeckSettings.hapticsDefault
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let look = Look.shared, tones = look.deck
         let layout = LaptopDeckLayout(size: size, mode: largeTrackpad ? .largeTrackpad : .keyboard, scale: displayScale)
         ZStack(alignment: .topLeading) {
             LaptopDeckPlate()
                 .frame(width: size.width, height: size.height + plateAbove)
                 .offset(y: -plateAbove)
 
-            DeckInset(radius: LaptopDeckLayout.wellRadius, fill: DeckPaint.well)
+            DeckInset(radius: LaptopDeckLayout.wellRadius, fill: Color(hex: tones.well))
                 .deckPlaced(layout.well)
                 .allowsHitTesting(false)
 
             // The keys under the trackpad in the order VoiceOver reads them, and beside each other for touches: neither
             // is ever over the other.
-            LaptopDeckKeyboard(layout: layout, model: model, latched: $latched, locked: $locked, active: active, haptics: haptics,
+            LaptopDeckKeyboard(layout: layout, model: model, latched: $latched, locked: $locked, active: active,
+                               dress: LaptopDeckDress(tones: tones, backlight: look.backlight, accent: look.tones.accent), feel: look.feel, clicks: look.clicks,
                                send: send, showSystemKeyboard: showSystemKeyboard, showKeyboard: { setLarge(false) })
                 .deckPlaced(layout.keyArea)
                 // Two keyboards, not one that changes: the old one's keys all come up as it goes.
@@ -74,7 +70,7 @@ struct LaptopDeck<Pad: View>: View {
 
             ZStack {
                 DeckInset(radius: layout.trackpadRadius,
-                          fill: LinearGradient(colors: [Color(hex: 0x0E3445), Color(hex: 0x124054)], startPoint: .top, endPoint: .bottom),
+                          fill: LinearGradient(colors: [Color(hex: tones.padTop), Color(hex: tones.padLow)], startPoint: .top, endPoint: .bottom),
                           shade: 0.35, lip: 0.16)
                     .allowsHitTesting(false)
                 trackpad(LaptopDeckPad(verticalSpan: layout.trackpadSpan))
@@ -148,13 +144,31 @@ final class LaptopDeckModel: ObservableObject {
 
 // MARK: - The keys
 
+/// How the caps are dressed: their finish, and the light under them.
+struct LaptopDeckDress: Equatable {
+    let tones: DeckTones
+    let backlight: Backlight
+    let accent: UInt32
+    func glow(across: CGFloat) -> UIColor? { backlight.light(accent: accent, across: Double(across), on: tones.capTop.1).map { UIColor(hex: $0) } }
+}
+
+/// The system keyboard's own clicks, which the silent switch silences.
+enum DeckClick {
+    static func play(_ key: DeckKey) {
+        let sound: SystemSoundID = key.id == "delete" ? 1155 : key.isModifier || key.role == .capsLock ? 1156 : 1104
+        AudioServicesPlaySystemSound(sound)
+    }
+}
+
 struct LaptopDeckKeyboard: UIViewRepresentable {
     let layout: LaptopDeckLayout
     let model: LaptopDeckModel
     @Binding var latched: KeyModifiers
     @Binding var locked: KeyModifiers
     let active: Bool
-    let haptics: Bool
+    let dress: LaptopDeckDress
+    let feel: KeyFeel
+    let clicks: Bool
     let send: (InputEvent) -> Void
     let showSystemKeyboard: () -> Void
     let showKeyboard: () -> Void
@@ -171,7 +185,9 @@ struct LaptopDeckKeyboard: UIViewRepresentable {
         view.send = send
         view.onLatch = { latched = $0; locked = $1 }
         view.onButton = { $0 == .systemKeyboard ? showSystemKeyboard() : showKeyboard() }
-        view.haptics = haptics
+        view.feel = feel
+        view.clicks = clicks
+        view.dress = dress
         view.show(layout)
         view.adopt(latched: latched, locked: locked)
         view.active = active
@@ -186,7 +202,10 @@ final class LaptopDeckSurface: UIView {
     var send: (InputEvent) -> Void = { _ in }
     var onLatch: (KeyModifiers, KeyModifiers) -> Void = { _, _ in }
     var onButton: (DeckKey.Role) -> Void = { _ in }
-    var haptics = true { didSet { if haptics, !oldValue { tick.prepare() } } }
+    var feel = KeyFeel.light { didSet { if feel != oldValue { tick = Self.tick(feel); tick?.prepare() } } }
+    var clicks = false
+    /// The caps' colours and the light under them.
+    var dress = LaptopDeckDress(tones: Look.shared.deck, backlight: .off, accent: 0) { didSet { if dress != oldValue { repaint() } } }
     var active = true { didSet { if !active, oldValue { letGo() } } }
 
     private let model: LaptopDeckModel
@@ -197,7 +216,14 @@ final class LaptopDeckSurface: UIView {
     private var pictures: [Picture: CGImage] = [:]
     private var modifierWords: CGFloat = 9.5
     private var holdTimer: Timer?
-    private let tick = UIImpactFeedbackGenerator(style: .light)
+    private var tick = LaptopDeckSurface.tick(.light)
+    private static func tick(_ feel: KeyFeel) -> UIImpactFeedbackGenerator? {
+        switch feel {
+        case .off: return nil
+        case .light: return UIImpactFeedbackGenerator(style: .light)
+        case .firm: return UIImpactFeedbackGenerator(style: .rigid)
+        }
+    }
     /// The latch as SwiftUI last handed it over (`adopt`).
     private var handed: (KeyModifiers, KeyModifiers) = ([], [])
 
@@ -232,7 +258,7 @@ final class LaptopDeckSurface: UIView {
         guard newWindow != nil else { leave(); return }
         if model.surface !== self { model.surface?.letGo() }
         model.surface = self
-        if haptics { tick.prepare() }
+        tick?.prepare()
     }
 
     /// Gone from the screen. While the keyboard fades into the other mode's, that one has the keys already and what is
@@ -328,7 +354,8 @@ final class LaptopDeckSurface: UIView {
         let id = Picture(id: cap.key.id, width: cap.rect.width, height: cap.rect.height, state: state)
         if let made = pictures[id] { return made }
         let light = layout.map { 1 - cap.rect.midY / max(1, $0.well.height) } ?? 0.5
-        let made = DeckPaint.cap(cap.key, size: cap.rect.size, state: state, light: light, modifierWords: modifierWords, scale: layout?.scale ?? 3).cgImage
+        let made = DeckPaint.cap(cap.key, size: cap.rect.size, state: state, light: light, modifierWords: modifierWords, scale: layout?.scale ?? 3,
+                                 tones: dress.tones, glow: dress.glow(across: cap.rect.midX / max(1, layout?.well.width ?? 1))).cgImage
         pictures[id] = made
         return made
     }
@@ -341,7 +368,9 @@ final class LaptopDeckSurface: UIView {
             guard let cap = layout.key(at: touch.location(in: self)) else { continue }
             touches[touch] = cap
             forward(model.keys.down(cap.key, finger: ObjectIdentifier(touch), at: touch.timestamp))
-            if haptics { tick.impactOccurred(intensity: 0.7); tick.prepare() }
+            tick?.impactOccurred(intensity: feel == .firm ? 1 : 0.7)
+            tick?.prepare()
+            if clicks { DeckClick.play(cap.key) }
         }
         changed()
     }
