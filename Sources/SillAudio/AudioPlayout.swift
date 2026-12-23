@@ -59,7 +59,24 @@ import Foundation
 ///    or the path changing. The floor starts again from that second's packets (or that packet), the
 ///    picture's window from its next frame, and the difference is closed by a jump.
 /// The engine's idle (rule 14) is AudioOutput's.
+///
+/// The microphone's mode (`Mode.microphone`, docs/iphone-mic-camera-plan.md): the same model times a device's microphone on
+/// the Mac (MicrophoneReceiver), where no picture rides along and a call wants the least delay. No frame is taken, so rule
+/// 3 has no lag and rule 4's delay is the need. Three rules are its own:
+/// 14. Its cover is the 98th percentile of the last 10 s, 10 to 200 ms, not the largest: one slow packet a minute no longer
+///    costs every word its delay. Until a second of packets has come it is the sound's first value.
+/// 15. A packet that is not there by the hand's deadline is concealed: the caller repeats the last sound (Concealer) for a
+///    packet's length, three in a row at most, then it fades out. One that comes after its place was filled follows the
+///    filling: no word is lost, and rule 17 takes the time back. A gap in the seqs is filled the same way.
+/// 16. Sound more than 200 ms late is never played, nor decoded, nor counted in the cover: after a stall, only what is
+///    said now. (A second of nothing else is rule 13's step.) What came with it, less late, says nothing of the link either:
+///    it is not in the cover for half a second.
+/// 17. Behind, it catches up by dropping up to four frames a packet, one for every 2.5 ms it is behind (under 1% faster, 8 ms
+///    a second): a call begins with the first cover's delay and should not keep it for a quarter of a minute.
 public struct AudioPlayout {
+    /// What the model times: the Mac's sound on the device (with the picture's guard), or a device's
+    /// microphone on the Mac (none).
+    public enum Mode: Equatable, Sendable { case sound, microphone }
     // MARK: - Constants (§7.2's table)
 
     /// The player's timeline: 48 kHz, whatever the route (the mixer converts).
@@ -72,6 +89,18 @@ public struct AudioPlayout {
     public static let coverGrace = 2.0
     public static let coverHome: ClosedRange<Double> = 0.020...0.150
     public static let coverAway: ClosedRange<Double> = 0.060...0.600
+    /// Rule 14: the microphone's bounds, the share of its packets the cover covers, and the packets it needs to say.
+    public static let coverMicrophone: ClosedRange<Double> = 0.010...0.200
+    public static let coveredShare = 0.98
+    public static let coverPackets = 100
+    /// Rule 15: packets concealed in a row at most.
+    public static let concealedLimit = 3
+    /// Rule 16; and how long after such sound came the packets around it say nothing of the link.
+    public static let staleAfter = 0.200
+    public static let staleSettles = 0.5
+    /// Rule 17: frames dropped from one packet at most, and how far behind asks for each.
+    public static let hurryLimit = 4
+    public static let hurryPer = 0.0025
     /// Rule 2's last term, and rule 6's margin beyond the IO buffer.
     public static let margin = 0.002
     /// Rule 3.
@@ -125,11 +154,15 @@ public struct AudioPlayout {
         public let start: Double
         /// Its frames once `change` is made.
         public let frames: Int
-        /// The body's: +1, a frame added; −1, one dropped (rule 11); 0.
+        /// The body's: +1, a frame added; −1, one dropped (rule 11), the microphone's up to four (rule 17); 0.
         public let change: Int
         /// Fade its first 5 ms in (the packet's first part), or its last 5 ms out (the tail).
         public let fadeIn: Bool
         public let fadeOut: Bool
+        /// Rule 15: the frames are the caller's to make (Concealer): this is the run's nth packet. 0, a real packet.
+        public var concealed = 0
+        /// The first sound after a concealed run, fading in: the run goes on under it.
+        public var blends = false
         /// The stamp of the packet's first kept frame, its seq and epoch.
         public let stamp: Double
         public let seq: UInt32
@@ -199,6 +232,9 @@ public struct AudioPlayout {
         /// Packets decoded and dropped whole (a join, a gap), and packets dropped by a jump.
         public var joins = 0
         public var jumpDrops = 0
+        /// The microphone's: packets concealed (rule 15), and dropped as over 200 ms late (rule 16).
+        public var concealed = 0
+        public var stale = 0
         /// The numbers now, in seconds.
         public var need = 0.0
         public var cover = 0.0
@@ -240,6 +276,13 @@ public struct AudioPlayout {
     /// threshold, their count, and the smallest and largest of them.
     private var above: (since: Double, count: Int, min: Double, max: Double)?
 
+    // Rule 14: (arrival − stamp) of the microphone's packets of the last 10 s, in arrival order and sorted.
+    private var micRaws: [(arrival: Double, raw: Double)] = []
+    private var micHead = 0
+    private var micSorted: [Double] = []
+    /// Rule 16: when stale sound last came.
+    private var staleAt: Double?
+
     // Rule 3: the frames of the last 2 s, in arrival order and sorted by (arrival − stamp).
     private var frameArrivals: [Double] = []
     private var frameRaws: [Double] = []
@@ -268,6 +311,8 @@ public struct AudioPlayout {
         let frames: Int
         let fadeIn: Bool
         let segmentStart: Bool
+        /// Rule 15: the nth of a concealed run; 0, a packet that came.
+        var concealed = 0
     }
     private struct Planned {
         let packet: Admitted
@@ -278,6 +323,8 @@ public struct AudioPlayout {
         let change: Int
         let fadeIn: Bool
         let decision: Decision
+        /// It follows a concealed run.
+        var blends = false
         /// The last 5 ms, held (all of a packet that short); the body is the rest.
         var tailCount: Int { min(AudioPlayout.fadeFrames, packet.frames) }
         var bodyCount: Int { packet.frames - tailCount }
@@ -288,7 +335,11 @@ public struct AudioPlayout {
         /// Whether `next` can follow it on the timeline: the next packet of its segment, decoded on
         /// the decoder's running state.
         func takes(_ next: Admitted) -> Bool {
-            next.epoch == packet.epoch && next.seq == packet.seq &+ 1 && !next.segmentStart && !next.fadeIn
+            guard next.epoch == packet.epoch, !next.segmentStart else { return false }
+            if packet.concealed == 0 { return next.seq == packet.seq &+ 1 && !next.fadeIn }
+            // Rule 15: the packet after the run, or one of those it stood in for.
+            let behind = packet.seq &+ 1 &- next.seq
+            return behind <= UInt32(packet.concealed)
         }
 
         /// The body, which goes out as the packet is placed; nil for a packet no longer than a fade.
@@ -296,6 +347,7 @@ public struct AudioPlayout {
             guard bodyCount > 0 else { return nil }
             return Schedule(id: packet.id, part: .body, offset: 0, count: bodyCount, at: contiguous ? nil : start,
                             start: start, frames: bodyFrames, change: change, fadeIn: fadeIn, fadeOut: false,
+                            concealed: packet.concealed, blends: blends,
                             stamp: packet.stamp, seq: packet.seq, epoch: packet.epoch, decision: decision, goesOut: goesOut)
         }
 
@@ -305,7 +357,8 @@ public struct AudioPlayout {
             let first = bodyCount == 0
             return Schedule(id: packet.id, part: .tail, offset: bodyCount, count: tailCount,
                             at: first && !contiguous ? start : nil, start: tailStart, frames: tailCount, change: 0,
-                            fadeIn: first && fadeIn, fadeOut: fadeOut, stamp: packet.stamp, seq: packet.seq,
+                            fadeIn: first && fadeIn, fadeOut: fadeOut, concealed: packet.concealed, blends: first && blends,
+                            stamp: packet.stamp, seq: packet.seq,
                             epoch: packet.epoch, decision: decision, goesOut: goesOut)
         }
     }
@@ -336,7 +389,10 @@ public struct AudioPlayout {
     /// A packet was placed this session: the stats say so from then on.
     public private(set) var placedThisSession = false
 
-    public init() {}
+    /// What it times; the sound's by default.
+    public let mode: Mode
+
+    public init(mode: Mode = .sound) { self.mode = mode }
 
     // MARK: - Inputs
 
@@ -359,6 +415,7 @@ public struct AudioPlayout {
 
     /// A video frame (kind 1), stamped at arrival: for the picture's lag (rule 3).
     public mutating func frame(stamp: Double, arrival: Double) {
+        guard mode == .sound else { return }
         let raw = arrival - stamp
         guard raw.isFinite else { return }
         frameArrivals.append(arrival)
@@ -419,6 +476,12 @@ public struct AudioPlayout {
         }
         remember(key)
         record(raw: arrival - stamp, arrival: arrival)
+        if mode == .microphone, let floor, arrival - stamp - floor > Self.staleAfter {
+            // Rule 16: the next one starts the decoder afresh.
+            expectedSeq = nil
+            second.stale += 1
+            return Plan()
+        }
         if muted {
             // Nothing decoded: the decoder's next packet starts afresh.
             expectedSeq = nil
@@ -440,7 +503,8 @@ public struct AudioPlayout {
             primingLeft = 0
             fadeNext = true
             second.joins += 1
-            plan.output = handOver(fadeOut: true)
+            // The microphone's hand stays: what is missing is concealed up to the next packet (rule 15).
+            if mode == .sound { plan.output = handOver(fadeOut: true) }
             return plan
         }
         let drop = min(primingLeft, framesPerPacket)
@@ -477,10 +541,14 @@ public struct AudioPlayout {
         fadeNext = true
     }
 
-    /// Time passing: the tail in hand goes out, faded, once its deadline has passed (rule 10).
+    /// Time passing: the tail in hand goes out once its deadline has passed, faded (rule 10), or into a concealed packet
+    /// (the microphone's, rule 15).
     public mutating func tick(now: Double) -> Output {
-        guard hand != nil, let d = deadline, now >= d else { return Output() }
-        return handOver(fadeOut: true)
+        var out = Output()
+        while hand != nil, let d = deadline, now >= d {
+            if mayConceal { out.add(conceal()) } else { out.add(handOver(fadeOut: true)) }
+        }
+        return out
     }
 
     /// When `tick` next has something to do, or nil.
@@ -516,6 +584,7 @@ public struct AudioPlayout {
                 floorKept = nil
                 sessionStart = nil
                 above = nil
+                forgetMicrophone()
                 frameArrivals = []
                 frameRaws = []
                 frameHead = 0
@@ -557,6 +626,12 @@ public struct AudioPlayout {
     /// Rule 2's cover.
     public func cover(now: Double) -> Double {
         let start = away ? Self.coverStartAway : Self.coverStartHome
+        if mode == .microphone {
+            // Rule 14.
+            guard let floor, micSorted.count >= Self.coverPackets else { return start }
+            let at = Int((Double(micSorted.count) * Self.coveredShare).rounded(.up)) - 1
+            return min(max(micSorted[at] - floor, Self.coverMicrophone.lowerBound), Self.coverMicrophone.upperBound)
+        }
         guard let begun = sessionStart, now - begun >= Self.coverGrace, let floor,
               let top = buckets.compactMap(\.max).max() else { return start }
         let bounds = away ? Self.coverAway : Self.coverHome
@@ -582,7 +657,7 @@ public struct AudioPlayout {
 
     /// Rule 4.
     public func delay(now: Double, lag: Double?) -> Double {
-        let guardDelay = lag.map { $0 + 1 / streamFPS } ?? -.infinity
+        let guardDelay = mode == .sound ? lag.map { $0 + 1 / streamFPS } ?? -.infinity : -.infinity
         return max(need(now: now), guardDelay)
     }
 
@@ -595,7 +670,7 @@ public struct AudioPlayout {
         var out = Output()
         // Rule 10: a tail whose deadline has passed goes out faded before anything follows it. The
         // deadline's timer shares the playout's queue with the packets, so a packet can come first.
-        if hand != nil, let d = deadline, now >= d { out.add(handOver(fadeOut: true)) }
+        out.add(tick(now: now))
         guard let floor else { return out }
         expireFrames(now: now)
         let lag = pictureLag(now: now)
@@ -603,15 +678,23 @@ public struct AudioPlayout {
         let due = a.stamp + floor + delay
         let picture = lag.map { a.stamp + floor + $0 } ?? -.infinity
         var placed: Planned?
+        if mode == .microphone, !jumpOwed, !a.segmentStart, let h = hand, h.packet.epoch == a.epoch {
+            // Rule 15: the packets missing before this one, when they are few.
+            let missing = a.seq &- h.packet.seq &- 1
+            if missing > 0, missing <= UInt32(Self.concealedLimit - h.packet.concealed) {
+                for _ in 0..<missing { out.add(conceal()) }
+            }
+        }
         if let h = hand, !jumpOwed, h.takes(a) {
             // Rule 5: it follows the packet in hand.
             let start = h.end
             let ear = time(ofSample: start) + outputLatency
             let decision = Decision(due: due, ear: ear, picture: picture)
             lastError = decision.error
+            let blends = h.packet.concealed > 0
             if ear >= picture, abs(decision.error) <= Self.jumpOver {
-                let change = a.frames - min(Self.fadeFrames, a.frames) >= 4 ? correction(decision.error) : 0
-                placed = Planned(packet: a, start: start, contiguous: true, change: change, fadeIn: false, decision: decision)
+                let change = a.frames - min(Self.fadeFrames, a.frames) >= 16 ? correction(decision.error) : 0
+                placed = Planned(packet: a, start: start, contiguous: true, change: change, fadeIn: blends, decision: decision, blends: blends)
             } else {
                 // Rule 12: too far off, or ahead of the picture: closed at once.
                 owe(ear < picture ? .ahead : .error)
@@ -658,7 +741,7 @@ public struct AudioPlayout {
         chainEnd = nil
         second.placed += 1
         placedThisSession = true
-        if p.change > 0 { second.framesAdded += 1 } else if p.change < 0 { second.framesDropped += 1 }
+        if p.change > 0 { second.framesAdded += p.change } else { second.framesDropped -= p.change }
         if p.decision.picture > -.infinity { behind.append(p.decision.ear - p.decision.picture) }
         return out
     }
@@ -669,6 +752,29 @@ public struct AudioPlayout {
         hand = nil
         chainEnd = h.end
         return Output(schedules: [h.tail(fadeOut: fadeOut, goesOut: time(ofSample: h.tailStart))])
+    }
+
+    /// Rule 15: whether the hand's end may be followed by a concealed packet.
+    private var mayConceal: Bool {
+        guard mode == .microphone, !jumpOwed, let h = hand else { return false }
+        return h.packet.concealed < Self.concealedLimit
+    }
+
+    /// Rule 15: the hand's tail goes out, and a packet's length of the caller's making follows it, the new hand.
+    private mutating func conceal() -> Output {
+        guard let h = hand else { return Output() }
+        let stamp = h.packet.stamp + Double(h.packet.frames) / Self.rate
+        let a = Admitted(id: nextID, epoch: h.packet.epoch, seq: h.packet.seq &+ 1, stamp: stamp, frames: framesPerPacket,
+                         fadeIn: false, segmentStart: false, concealed: h.packet.concealed + 1)
+        nextID += 1
+        let ear = time(ofSample: h.end) + outputLatency
+        let p = Planned(packet: a, start: h.end, contiguous: true, change: 0, fadeIn: false,
+                        decision: Decision(due: ear, ear: ear, picture: -.infinity))
+        var out = Output(schedules: [h.tail(fadeOut: false, goesOut: time(ofSample: h.tailStart))])
+        if let body = p.body(goesOut: time(ofSample: p.start)) { out.schedules.append(body) }
+        hand = p
+        second.concealed += 1
+        return out
     }
 
     /// A jump is owed (rules 12 and 13, a route), counted once, and only where something plays.
@@ -698,6 +804,10 @@ public struct AudioPlayout {
             correcting = -1
         } else if correcting != 0, (error > 0) != (correcting > 0) {
             correcting = 0
+        }
+        if mode == .microphone, correcting < 0 {
+            // Rule 17.
+            return -min(max(1, Int((-error / Self.hurryPer).rounded(.up))), Self.hurryLimit)
         }
         return correcting
     }
@@ -746,6 +856,29 @@ public struct AudioPlayout {
         buckets[i].count += 1
         if let m = coverValue(raw, arrival) { buckets[i].max = max(buckets[i].max ?? m, m) }
         floorKept = floor
+        if mode == .microphone { rememberMicrophone(raw, arrival) }
+    }
+
+    /// Rule 14's window. A packet over 200 ms late (rule 16) is not in it.
+    private mutating func rememberMicrophone(_ raw: Double, _ arrival: Double) {
+        while micHead < micRaws.count, micRaws[micHead].arrival <= arrival - Double(Self.floorSeconds) {
+            let i = Self.insertionIndex(micSorted, micRaws[micHead].raw)
+            if i < micSorted.count { micSorted.remove(at: i) }
+            micHead += 1
+        }
+        if micHead > 1024 { micRaws.removeFirst(micHead); micHead = 0 }
+        guard let floor else { return }
+        if raw - floor > Self.staleAfter { staleAt = arrival }
+        if let staleAt, arrival - staleAt < Self.staleSettles { return }
+        micRaws.append((arrival, raw))
+        micSorted.insert(raw, at: Self.insertionIndex(micSorted, raw))
+    }
+
+    private mutating func forgetMicrophone() {
+        micRaws = []
+        micHead = 0
+        micSorted = []
+        staleAt = nil
     }
 
     /// A packet's value for the cover's window: none in the session's first 2 s.
@@ -763,6 +896,7 @@ public struct AudioPlayout {
         buckets = [bucket]
         floorKept = bucket.min
         above = nil
+        forgetMicrophone()
         frameArrivals = []
         frameRaws = []
         frameHead = 0
@@ -843,12 +977,22 @@ extension AudioPlayout {
 
     /// One frame added (+1) or dropped (−1), both channels alike, at the packet's quietest point in its
     /// middle half, blended into its neighbours: an added frame is the mean of the two it goes between,
-    /// and a dropped one leaves the mean of itself and the one before it. Nothing for 0, or for a
-    /// packet under 4 frames.
+    /// and a dropped one leaves the mean of itself and the one before it. More than one: each in its own
+    /// share of that middle half. Nothing for 0, or for a packet under 4 frames each.
     public static func change(_ left: inout [Float], _ right: inout [Float], by change: Int) {
         let n = min(left.count, right.count)
-        guard change != 0, n >= 4 else { return }
-        let from = n / 4, to = max(from + 1, (3 * n) / 4)
+        let count = abs(change)
+        guard change != 0, n >= 4 * count else { return }
+        let half = n / 4, length = max(1, (3 * n) / 4 - half)
+        // The last first, so the places before it stay where they are.
+        for k in (0..<count).reversed() {
+            let from = half + length * k / count
+            changeOne(&left, &right, add: change > 0, from: from, to: max(from + 1, half + length * (k + 1) / count))
+        }
+    }
+
+    private static func changeOne(_ left: inout [Float], _ right: inout [Float], add: Bool, from: Int, to: Int) {
+        let n = min(left.count, right.count)
         var quietest = from
         var level = Float.infinity
         for i in from..<min(to, n - 1) {
@@ -856,7 +1000,7 @@ extension AudioPlayout {
             if l < level { level = l; quietest = i }
         }
         let q = quietest
-        if change > 0 {
+        if add {
             left.insert((left[q] + left[q + 1]) / 2, at: q + 1)
             right.insert((right[q] + right[q + 1]) / 2, at: q + 1)
         } else {

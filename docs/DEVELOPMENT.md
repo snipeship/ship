@@ -896,6 +896,34 @@ output: its engine renders offline (manual rendering), and `-SillSoundVolume 0`
 turns the player down besides, so a test makes no sound; in manual rendering
 the console says where each click of a synthetic host's test tone was heard.
 
+## A device's microphone on the Mac (beta)
+
+An iPhone or iPad with **Share Microphone** on in its Ship settings sends what its microphone hears to the Mac,
+where apps choose **Ship Microphone** as any microphone (docs/iphone-mic-camera-plan.md). Ship Microphone is an Audio
+Server Plug-in (`Sources/SillMicrophone/`, C) that ships inside Ship.app at `Contents/Library/Audio/Ship
+Microphone.driver`; macOS loads such plug-ins only from `/Library/Audio/Plug-Ins/HAL`, so it is installed once by a
+person:
+
+1. Ship for Mac › Settings › Streaming › **Use iPhone and iPad microphones (beta)** (off until turned on).
+2. **Install Ship Microphone…**: macOS asks for an administrator's password in its own prompt. Ship copies the
+   plug-in from itself into a folder only root can change, checks its signature, moves the old one aside and it into
+   `/Library/Audio/Plug-Ins/HAL`, and restarts the Mac's sound (every app's sound stops for a moment). It refuses while
+   any app records.
+3. Settings › Permissions shows its row, "Installed", with Open Sound Settings…; Sound › Input lists Ship Microphone.
+
+**Remove Ship Microphone…** in the same section removes it the same way. For Terminal instead (the same steps,
+without the signature check):
+
+```
+sudo rm -rf "/Library/Audio/Plug-Ins/HAL/Ship Microphone.driver" && sudo ditto --noextattr --noqtn "/Applications/Ship.app/Contents/Library/Audio/Ship Microphone.driver" "/Library/Audio/Plug-Ins/HAL/Ship Microphone.driver" && sudo killall coreaudiod
+sudo rm -rf "/Library/Audio/Plug-Ins/HAL/Ship Microphone.driver" && sudo killall coreaudiod
+```
+
+Only Ship.app (bundle ID `local.snipeship.sill.mac`) can feed it: the plug-in refuses any other process on its hidden
+feed device, so the bare `SillMenuBar` binary and the CLI never take a device's microphone. A test host takes one
+into a file instead (`SILL_TEST_MIC_SINK`, docs/BUILD-AND-RUN.md). The plug-in's C is checked against a stand-in
+host by `Tests/checks/mic-plugin`, the setup's words and scripts by `Tests/checks/mic-setup`.
+
 ## Windows sized for a device
 
 Without the virtual display (the command-line host's default; Sill.app's once

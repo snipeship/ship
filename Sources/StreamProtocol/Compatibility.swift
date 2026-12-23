@@ -123,12 +123,16 @@ public struct Hello: Codable, Sendable, Equatable {
     /// host offers it the files its person sends and answers its pick. Nil from every device before: a host
     /// sends it neither kind.
     public var files: Int?
+    /// 1 from a device that shows the Mac's workspaces (kinds 51 and 52, Workspaces.swift). Nil from every device before:
+    /// a host sends it no kind 51.
+    public var workspaces: Int?
 
     public init(appVersion: String? = nil, build: String? = nil, protocol: Int? = nil, device: String? = nil,
-                audio: [String]? = nil, offConsoleView: Int? = nil, files: Int? = nil) {
+                audio: [String]? = nil, offConsoleView: Int? = nil, files: Int? = nil, workspaces: Int? = nil) {
         self.appVersion = appVersion; self.build = build; self.protocol = `protocol`; self.device = device
         self.audio = audio
         self.offConsoleView = offConsoleView
         self.files = files
+        self.workspaces = workspaces
     }
 }

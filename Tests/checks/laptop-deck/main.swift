@@ -55,12 +55,13 @@ for width in stride(from: CGFloat(600), through: 700, by: 4.5) {
                 let l = LaptopDeckLayout(size: CGSize(width: width, height: height), mode: mode, scale: scale)
                 let at = "\(width)×\(height) \(mode) @\(scale)"
                 let bounds = CGRect(origin: .zero, size: l.size)
-                let buttons = [l.systemKeyboardButton, l.trackpadSizeButton].compactMap { $0 }
+                let buttons = [l.systemKeyboardButton, l.trackpadSizeButton, l.microphoneButton].compactMap { $0 }
+                if buttons.count == 3 { apart.holds(!buttons[0].intersects(buttons[2]) && buttons[2].minX >= 4, at) }
                 inside.holds((l.caps.map(\.rect) + [l.well, l.trackpad] + buttons).allSatisfy { bounds.contains($0) }, at)
                 inside.holds(l.caps.allSatisfy { l.well.contains($0.rect) }, at)
                 for (i, a) in l.caps.enumerated() { for b in l.caps[(i + 1)...] { apart.holds(!a.rect.intersects(b.rect), "\(at) \(a.key.id) \(b.key.id)") } }
                 apart.holds(!l.keyArea.intersects(l.trackpad) && buttons.allSatisfy { !$0.intersects(l.trackpad) && !$0.intersects(l.keyArea) }, at)
-                eqQuiet(buttons.count, mode == .keyboard ? 2 : 0, apart, at)
+                eqQuiet(buttons.count, mode == .keyboard ? 3 : 0, apart, at)
                 // Rows by the cells' left to right order, one cap per column.
                 for y in stride(from: l.well.minY + 8, to: l.well.maxY - 5, by: 3) {
                     let row = l.caps.filter { $0.rect.minY <= y && $0.rect.maxY > y }.sorted { $0.rect.minX < $1.rect.minX }

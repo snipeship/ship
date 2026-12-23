@@ -525,6 +525,17 @@ package final class StreamCoordinator {
     /// subscribed, while Share clipboard with devices (`HostConfig.shareClipboard`) is on. Looks at
     /// nothing while nobody subscribes.
     let clipboard: HostClipboard
+    /// The devices' microphones (kind 48, MicrophoneReceiver on its own queue `sill.mic`; docs/microphone-plan.md):
+    /// nil on the CLI, which cannot feed Ship Microphone and never says `microphone`, and in Sill.app until Sill
+    /// Microphone (the plan's next part); a TEST ONLY output's on a test host (SILL_TEST_MIC_SINK).
+    private let microphone: MicrophoneReceiver?
+    /// Sill.app's Ship Microphone feed (the receiver's output), whose setup state the status carries; nil elsewhere.
+    private let micFeed: SillMicrophoneFeed?
+    /// What the window list says of the microphone: the receiver's word (1, or 0 while the switch is off or Sill
+    /// Microphone is not set up), nil without a receiver. LockPolicy.list leaves it out while locked.
+    private var micAdvertised: Int?
+    /// Each connection's kind 16 microphone as the receiver last said it (absent: none).
+    private var micStates: [ObjectIdentifier: MicrophoneState] = [:]
     /// Files from devices (kinds 34 and 49, FileHub; docs/files-plan.md): every transfer on its own queue,
     /// `sill.files`. The main actor pushes what it knows (`pushFilesContext`) and stops a device's transfer
     /// when it leaves or is cut off, and every transfer when the Mac locks.
@@ -538,6 +549,21 @@ package final class StreamCoordinator {
     private var filesContext: FileHub.Context?
     /// The devices whose hello says they take files from the Mac (Hello.files; docs/files-plan.md §5.1).
     private var filesTakers = Set<ObjectIdentifier>()
+    /// AeroSpace, where the person runs it (AeroSpacePlan: why Ship then moves no window itself); nil on a test host, which
+    /// touches nobody's windows. Its state as last read, nil while it does not run.
+    private let aerospace: AeroSpace?
+    private var spaces: AeroSpacePlan.State?
+    private var spacesLook: Task<Void, Never>?
+    /// What Ship asks of it, one thing after another: a workspace put back never lands on top of one just asked for.
+    private var spacesWork: Task<Void, Never>?
+    private var spacesWorkNumber = 0
+    /// The workspaces the Virtual Desktop had, for when it returns, and whether it has them now: only then is what it holds
+    /// what to keep. New, it holds what AeroSpace put there.
+    private var spacesKept = AeroSpacePlan.Kept()
+    private var spacesSettled = false
+    /// The devices whose hello says they show workspaces, and what each was last sent.
+    private var spacesTakers = Set<ObjectIdentifier>()
+    private var spacesSent: [ObjectIdentifier: WorkspaceList] = [:]
     /// TEST ONLY (a test host): SILL_TEST_FILES_PICK's files, which answer a device's pick with no Open panel (the
     /// list then says `files` 2), and SILL_TEST_FILES_OFFER's, offered on cue as Sill's menu would.
     private let filesTestPick: [URL]?
@@ -552,6 +578,10 @@ package final class StreamCoordinator {
     let audio = AudioPipeline()
     /// Connected devices that play the sound (the server's count, from their hellos).
     private var audioListeners = 0
+    /// What each device says it plays of it, and the one whose microphone an app here hears: a call silences this Mac's
+    /// speakers only while that one plays (DarkenPolicy.Speakers.PhoneSound).
+    private var phoneSounds: [ObjectIdentifier: DarkenPolicy.Speakers.PhoneSound] = [:]
+    private var micHeardFrom: ObjectIdentifier?
     /// TEST ONLY. `SILL_TEST_MENU_PID=<pid>` on a --synthetic host: the test pattern's menus are that
     /// process's (the gates' fixture, Scripts/menufixture.swift), read and pressed through the same
     /// code, never activated (the Desktop's rule). Nil otherwise; `testMenuLine` is what `start`
@@ -574,9 +604,12 @@ package final class StreamCoordinator {
     /// hook that bears on who gets in or what pairing needs (§4.3): with it false, or on a host
     /// that advertises, those hooks are ignored with one line each. `hostVersion`: Sill.app's
     /// version for the window lists, when it has one that parses. `displayGuard`: keep the guard for #380 in
-    /// Application Support (DisplayMakeGuard: Sill.app's; the CLI keeps none).
+    /// Application Support (DisplayMakeGuard: Sill.app's; the CLI keeps none). `microphoneFeed`: take devices'
+    /// microphones into Ship Microphone (SillMicrophoneFeed; Sill.app's, whose bundle ID alone the plug-in takes a
+    /// feed from; never the CLI's). A test host's SILL_TEST_MIC_SINK wins over it.
     package init(config: HostConfig, synthetic: Bool = false, appKitLoop: Bool, remote: RemoteAccess? = nil,
-                 homePairing: Bool = false, testHooks: Bool = true, hostVersion: String? = nil, displayGuard: Bool = false) throws {
+                 homePairing: Bool = false, testHooks: Bool = true, hostVersion: String? = nil, displayGuard: Bool = false,
+                 microphoneFeed: Bool = false) throws {
         var config = config.validated()
         if !appKitLoop { config.virtualDisplay = false }
         self.config = config
@@ -594,6 +627,10 @@ package final class StreamCoordinator {
         let displaysHook = DesktopDisplaysHook.read(testHost: DoorPolicy.isTestHost(advertises: !synthetic, bundled: !testHooks),
                                                     environment: env)
         let penClock = PenClock.mode(environment: env)       // TEST ONLY, every host: the Pencil's stroke clock off
+        // TEST ONLY: a test host's Ship Microphone (MicrophoneTestHook), with its switch on.
+        let micHook = MicrophoneTestHook.read(testHost: DoorPolicy.isTestHost(advertises: !synthetic, bundled: !testHooks),
+                                              environment: env)
+        if micHook.hook != nil { config.deviceMicrophone = true; self.config = config }
         pointer = PointerWatch(synthetic: synthetic, path: path.path)
         softwareOnly = software.on
         let userActive = DisplayWake.userActive(environment: env, testHost: synthetic)
@@ -634,9 +671,10 @@ package final class StreamCoordinator {
         filesTestPick = fileHooks.pick
         filesTestOffer = fileHooks.offer
         filesIdentity = remote?.identity != nil
+        aerospace = synthetic ? nil : AeroSpace()
         testHookLines = [path.line, software.line, inputLog.line, userActive.line, keyframeIgnore.line, desktopFail.line,
                          noScreen.line, firewallTest.line, displayAsleep.line, displaysHook.line, testHeadless.line,
-                         guardHook.line, penClock.line].compactMap { $0 } + vdHook.lines + [vdSteps.line, encoderHook.line, appsHook.line].compactMap { $0 } + fileHooks.lines
+                         guardHook.line, penClock.line, micHook.line].compactMap { $0 } + vdHook.lines + [vdSteps.line, encoderHook.line, appsHook.line].compactMap { $0 } + fileHooks.lines
         status = HostStatus()
         privacy = PrivacyLock(on: config.lockAfterSession, sleeps: config.lockSleepsDisplay, onlyAway: config.lockOnlyAfterAway,
                               spares: Self.sparesUnlockHere(config), wait: config.lockWait.seconds,
@@ -677,6 +715,22 @@ package final class StreamCoordinator {
                         send: { t, c in fileServer.sendFileMessage(t, to: c) },
                         sendPart: { data, c in fileServer.sendFilePart(data, to: c) },
                         lastInput: { c in fileServer.lastInput(from: ObjectIdentifier(c)) })
+        if let hook = micHook.hook {
+            let micQueue = DispatchQueue(label: "sill.mic", qos: .userInteractive)
+            microphone = MicrophoneReceiver(queue: micQueue, output: MicrophoneTestOutput(hook: hook, queue: micQueue),
+                                            gate: lockGate, testLog: hook.log)
+            micFeed = nil
+        } else if microphoneFeed {
+            // Sill.app: Ship Microphone's feed, whether or not it is installed yet (the receiver says notReady to
+            // devices until it is; Settings offers the install).
+            let micQueue = DispatchQueue(label: "sill.mic", qos: .userInteractive)
+            let feed = SillMicrophoneFeed(queue: micQueue, app: Bundle.main.bundleURL)
+            microphone = MicrophoneReceiver(queue: micQueue, output: feed, gate: lockGate, testLog: false)
+            micFeed = feed
+        } else {
+            microphone = nil
+            micFeed = nil
+        }
         let hook = Self.testMenuHook(synthetic: synthetic)
         testMenuPID = hook.pid
         testMenuLine = hook.line
@@ -775,6 +829,7 @@ package final class StreamCoordinator {
             Task { @MainActor in
                 guard let self else { return }
                 self.audioListeners = count
+                self.followCall()
                 self.audioFollow()
                 self.showAudio()
             }
@@ -825,6 +880,9 @@ package final class StreamCoordinator {
                 // A sleeping display gives black frames: the session's start wakes it, as a key would
                 // (not at a locked Mac, which streams none of it: DisplayWake's gate in `deviceActive`).
                 if !cut { self.deviceActive(.connect, connection) }
+                // The microphone knows the session before its catalog says `microphone`, so before any kind 48 of it.
+                self.microphone?.joined(connection, key: route.fingerprint, paired: !cut && self.sessionPaired(id),
+                                        name: route.pairedName ?? "\(connection.endpoint)", away: route.isAway)
                 // Catalog first: the client's UI needs it even if the keyframe is slow to come. A locked
                 // Mac's has no windows, icons or apps from the first (the gate's reading now, LockPolicy).
                 self.catalog.thumbnailsWanted = true
@@ -885,7 +943,13 @@ package final class StreamCoordinator {
                 self.clipboard.clientLeft(connection)
                 self.files.stop(connection: id, .lost, tellPeer: false)     // its partial files deleted
                 self.filesTakers.remove(id)
+                self.spacesTakers.remove(id)
+                self.spacesSent[id] = nil
+                if self.spacesTakers.isEmpty { self.aerospace?.watch(nil) }
                 self.pushFilesContext()
+                self.microphone?.left(connection)
+                self.micStates[id] = nil
+                self.phoneSounds[id] = nil
                 self.displayWake.forget(id)
                 // Its keys go up, and its buttons when the Mac no longer served it (`revoked`, read before
                 // it is forgotten below). Its input still held for an activation is judged as a departed
@@ -959,6 +1023,25 @@ package final class StreamCoordinator {
             guard let self else { return }
             self.server.broadcast(StreamMessage(kind: .appList, timestamp: Date().timeIntervalSince1970,
                                                 isKeyframe: false, payload: Wire.encode(apps)))
+        }
+        // The devices' microphones (MicrophoneReceiver): kind 48 straight from the network queue to `sill.mic`, the
+        // receiver's word on kind 16 and the list back here when it changes, never per packet.
+        if let microphone {
+            server.onMicrophoneMessage = { [microphone] message, connection, arrived in
+                microphone.received(message, from: connection, arrived: arrived)
+            }
+            microphone.onStates = { [weak self] states in Task { @MainActor in self?.micStatesChanged(states) } }
+            microphone.onAdvertised = { [weak self] value in Task { @MainActor in self?.micAdvertisedChanged(value) } }
+            microphone.onInUse = { [weak self] id in Task { @MainActor in self?.micInUseChanged(id) } }
+            if let micFeed {
+                // Set on its queue before the receiver starts it watching.
+                let initial = micFeed.state
+                status.update { $0.microphoneSetup = initial }
+                microphone.queue.async {
+                    micFeed.onState = { [weak self] s in Task { @MainActor in self?.status.update { $0.microphoneSetup = s } } }
+                }
+            }
+            microphone.start(switchOn: config.deviceMicrophone)
         }
         // Each message with the gate's reading as it arrived (the network queue's): judged by the more
         // restrictive of that and the reading when it is handled (LockPolicy.restrictive).
@@ -1059,6 +1142,9 @@ package final class StreamCoordinator {
             if (hello.files ?? 0) >= FilePolicy.deviceTakes {
                 Task { @MainActor in self?.filesHello(id) }
             }
+            if (hello.workspaces ?? 0) >= WorkspaceList.generation {
+                Task { @MainActor in self?.spacesHello(id) }
+            }
             let name = SafeText.label(hello.device ?? "")
             guard !name.isEmpty else { return }
             Task { @MainActor in
@@ -1087,6 +1173,10 @@ package final class StreamCoordinator {
                 // A name come (or changed) with the stats: Sill for Mac's list of the devices that said their screen.
                 self?.publishBudgetDevices()
                 self?.recordingReported(connection, recording)
+                if let self, self.routes[id] != nil {
+                    self.phoneSounds[id, default: .init()].report(behindMs: stats.audioBehindMs)
+                    if self.micHeardFrom == id { self.followCall() }
+                }
                 // How long this device waits for a menu (the second's worst round trip; the median
                 // from an older device): a request whose turn comes later is not read.
                 self?.menus.clientStats(connection, rttMs: stats.rttMaxMs ?? stats.rttMs)
@@ -1301,6 +1391,8 @@ package final class StreamCoordinator {
         if clipboard.setEnabled(new.shareClipboard) { broadcastList() }
         // Include images, the same way: the lists say 2 or 1 (ClipboardPolicy.hostGeneration).
         if clipboard.setImages(new.shareClipboardImages) { broadcastList() }
+        // Use iPhone and iPad microphones, at once too (MicrophoneReceiver: the lists and kind 16 follow its word).
+        microphone?.setSwitch(new.deviceMicrophone)
         // Show this account while another user is on the screen (docs/off-console-plan.md), at once too: the
         // gate takes it now (off stops this session's pictures before the next frame), the stream follows.
         let view = lockGate.setOffConsoleView(new.offConsoleView)
@@ -1441,6 +1533,7 @@ package final class StreamCoordinator {
         // select, `active`'s didSet follows once the picture has started. Turned on, the codec loads
         // in the background, before the first chunk needs it.
         if !old.sendAudio, next.sendAudio { audio.prepare() }
+        if old.sendAudio != next.sendAudio { followCall() }
         if old.sendAudio != next.sendAudio, !switching { audioFollow() }
         // A Mac with no screen's switch (Settings › Streaming), Sill's display's alone, never the pipeline's.
         if old.headlessDisplay != next.headlessDisplay { headlessSwitched(on: next.headlessDisplay) }
@@ -1911,6 +2004,8 @@ package final class StreamCoordinator {
             if case .window = source { gestureChords.forget() }
             // The Desktop asked by this device: Sill's own display, if one is made for it, is this device's size.
             if source == .desktop { desktopAsker = ObjectIdentifier(connection) }
+            // A window picked while AeroSpace runs: onto the Virtual Desktop this device shows, else in sight where it is.
+            if case .window(let id) = source, await spacesTake(window: id, for: deviceName(connection)) { return }
             // A pick from the device's switcher, or the device's own request (StreamClient's window
             // list: the Desktop at a connection's start or once the Mac stopped it, and after a move
             // what it watched, the Desktop or a window).
@@ -1937,6 +2032,10 @@ package final class StreamCoordinator {
             print("Window \(cmd.id) \(cmd.action.rawValue): \(outcome.words(for: cmd.action))")
             Stats.shared.bump("win.\(cmd.action.rawValue)")
             await catalog.refreshWindows()      // show the result now, not at the next poll
+        case .workspaceCommand:
+            guard let wish = Wire.decode(WorkspaceCommand.self, from: message.payload) else { return }
+            gestureChords.forget()              // the Mac's windows change places, which closes a view a gesture opened
+            await spacesAsked(wish, from: connection)
         case .launchApp:
             guard let req = Wire.decode(LaunchApp.self, from: message.payload) else { return }
             // Open Apps on the Virtual Desktop: there, and nothing picked (VirtualDesktopApps.route); else as before.
@@ -2249,6 +2348,8 @@ package final class StreamCoordinator {
         darken.readingChanged()
         let now = lockReading
         guard lockGate.established else { return }
+        // A device's microphone is refused at any lock (LockPolicy); the receiver hears every reading.
+        microphone?.setUnlocked(now == .unlocked)
         let was = lockActedOn, wasView = lockActedView
         let view = lockGate.offConsoleView
         lockActedOn = now
@@ -2382,6 +2483,7 @@ package final class StreamCoordinator {
         }
         sendWithheldAppsAndIcons()
         broadcastList()
+        spacesMayHaveChanged()
         if let next = restore.afterUnlock(listed: catalog.infos.map(\.id), active: active, placeholder: placeholderStreams,
                                           devices: catalog.clientCount, reading: lockReading) {
             await select(next)
@@ -2430,7 +2532,7 @@ package final class StreamCoordinator {
             request = .pick(Wire.decode(StreamSource.self, from: message.payload) ?? .none)
         case .nextDisplay:
             request = .nextDisplay
-        case .launchApp:
+        case .launchApp, .workspaceCommand:
             request = .launch
         case .windowCommand:
             request = .windowCommand
@@ -2873,7 +2975,10 @@ package final class StreamCoordinator {
             streamedPID = w.owningApplication.map { (window: id, pid: $0.processID) }
             title = Self.menuTitle(for: w)
             var size = w.frame.size
-            if virtualDisplay, stage.disabledReason == nil, lockAllowed.virtualDisplay {
+            // One AeroSpace lays out streams where it is: moved to a display of its own it is pulled back at once.
+            let kept = spacesKeep(id)
+            if kept, virtualDisplay { await stage.leaveFullScreenIfNeeded(); await stage.releaseHome() }     // another window's, not kept waiting
+            if virtualDisplay, stage.disabledReason == nil, lockAllowed.virtualDisplay, !kept {
                 let want = wantedStage(for: w)
                 // A window Sill sized in regular mode (the virtual display turned on while it
                 // streamed): the stage keeps the frame it would have gone back to as its way home.
@@ -2926,7 +3031,7 @@ package final class StreamCoordinator {
                 // Fit the window to the client's panel before capture starts, so the stream comes up
                 // at the new size instead of restarting once the catalog notices. `w` is a snapshot
                 // with the old frame; the window server has the new one.
-                if acts, let resized = fitToViewport(w) { size = Self.liveBounds(of: id)?.size ?? resized }
+                if acts, !kept, let resized = fitToViewport(w) { size = Self.liveBounds(of: id)?.size ?? resized }
                 describe = "\(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "")\(useSoftwareEncoder ? " (software encoder)" : "")"
             }
             if sourceRect == nil {
@@ -3458,6 +3563,8 @@ package final class StreamCoordinator {
         files.stop(connection: id, .notPaired, tellPeer: true)
         // A menu choice or fetch of it still waiting for its turn is neither made nor read.
         menus.clientRevoked(id)
+        // Its microphone is no longer Ship Microphone's (its kind 48 was dropped as revoked already).
+        if let c = connections[id] { microphone?.revoked(c) }
         // TEST ONLY (SILL_TEST_INPUT_LOG, a synthetic host): where its input stops landing, so a test
         // reads what was posted for it after this line.
         if injector.testLog {
@@ -4441,6 +4548,7 @@ package final class StreamCoordinator {
         virtualDesktopCheck?.cancel()
         // The Virtual Desktop's windows to the main display first, synchronously (a window in full screen left to macOS).
         if desktopLife.role == .virtualDesktop { _ = moveVirtualDesktopWindowsOut(waitsForFullScreen: false) }
+        aerospace?.end()
         displays.removeAll()             // the Desktop's display (the stage's went with its window, above)
         displayGuard?.quitting()         // a clean quit while a display was being made is no stop (#380's guard)
     }
@@ -4978,6 +5086,7 @@ package final class StreamCoordinator {
             if active == .desktop, !switching { await select(.desktop) }
             for _ in 0..<100 where switching { try? await Task.sleep(for: .milliseconds(50)) }
         }
+        _ = await spacesLookNow()                       // what it holds now is what comes back with it
         guard displays.exists(.desktop), !shuttingDown, headlessDisplay?.displayID == made else { return false }
         let moved = !movesWindows ? (moved: 0, of: 0, to: "") : moveVirtualDesktopWindowsOut(waitsForFullScreen: true)
         displays.remove(.desktop)
@@ -4986,6 +5095,8 @@ package final class StreamCoordinator {
         print(line(moved, made == nil))
         lookAtDisplays(changed: true)
         refreshVirtualDesktop()
+        // A window streaming by itself was on it: AeroSpace may have parked it out of sight with its workspace.
+        if case .window(let id) = active { spacesShow(id) }
         return true
     }
 
@@ -4994,6 +5105,7 @@ package final class StreamCoordinator {
     private func virtualDesktopGone() {
         for b in desktopLaunches.clear() { print(VirtualDesktopApps.goneBeforeLine(app: appName(b))) }
         virtualDesktopNow = nil
+        spacesSettled = false
         desktopFollow = nil
         testVirtualDisplay = nil
         headlessHz = nil
@@ -5039,6 +5151,8 @@ package final class StreamCoordinator {
     /// moved, of how many, and where.
     private func moveVirtualDesktopWindowsOut(waitsForFullScreen: Bool) -> (moved: Int, of: Int, to: String) {
         if testApps != nil { return moveTestWindowsOut() }      // TEST ONLY: a test host's said windows
+        // AeroSpace moves its workspaces itself as a display goes, and pulls back what anyone else moves.
+        if aerospace != nil, AeroSpace.runs { return (0, 0, "") }
         guard let d = headlessDisplay, d.displayID != 0 else { return (0, 0, "") }
         let bounds = CGDisplayBounds(d.displayID)
         let target = CGMainDisplayID() != d.displayID ? CGMainDisplayID()
@@ -5076,6 +5190,7 @@ package final class StreamCoordinator {
     /// The windows Sill moved off the Virtual Desktop, back now that it returned (DesktopWindowLedger.bringBack): each still
     /// where Sill put it goes back to its place, scaled into its new area when that changed; one line.
     private func bringVirtualDesktopWindowsBack(to bounds: CGRect) {
+        if aerospace != nil, AeroSpace.runs { spacesBack(); return }
         guard !desktopBook.isEmpty, AXIsProcessTrusted() else { return }
         // Its visible area as AppKit has it, or its bounds while NSScreen does not list it yet (just made): never another
         // display's area, which would leave each window where it is and forget it.
@@ -5123,6 +5238,8 @@ package final class StreamCoordinator {
         } else {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) ?? catalog.installedAppURL(for: bundleID)
             else { return true }
+            // AeroSpace puts a new window on the workspace that has the keys: the Virtual Desktop's, then.
+            if let m = await spacesLookNow()?.monitor(named: Self.spacesDesktop) { _ = await aerospace?.ask([.init(command: ["focus-monitor", "--", String(m.number)])]) }
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
@@ -5167,6 +5284,7 @@ package final class StreamCoordinator {
             print(line)
             return true
         }
+        if let brought = await spacesBring(app: bundleID, device: device) { return brought }
         let app = appName(bundleID)
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier else { return false }
         let windows = WindowSizer.appWindows(pid: pid)
@@ -5202,6 +5320,222 @@ package final class StreamCoordinator {
             break
         }
         return true
+    }
+
+    // MARK: AeroSpace's workspaces (AeroSpacePlan)
+
+    private static let spacesDesktop = SillDisplayRole.desktop.name
+
+    /// A fresh look, kept, and told to the devices. Nil while it does not run.
+    @discardableResult
+    private func spacesLookNow() async -> AeroSpacePlan.State? {
+        guard let aerospace else { return nil }
+        let now = await aerospace.state()
+        if let now, let kept = AeroSpacePlan.kept(on: Self.spacesDesktop, in: now), spacesSettled, spacesWork == nil { spacesKept = kept }
+        spaces = now
+        spacesPublish()
+        return now
+    }
+
+    /// One look for all that changed within a tenth of a second.
+    private func spacesMayHaveChanged() {
+        guard aerospace != nil, !spacesTakers.isEmpty, spacesLook == nil else { return }
+        spacesLook = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            self.spacesLook = nil
+            await self.spacesLookNow()
+            self.spacesWatch()
+        }
+    }
+
+    /// Its events, while a device shows workspaces; asked again at each look, so AeroSpace quit and opened is followed too.
+    private func spacesWatch() {
+        guard !spacesTakers.isEmpty else { return }
+        aerospace?.watch { [weak self] in Task { @MainActor in self?.spacesMayHaveChanged() } }
+    }
+
+    private func spacesHello(_ id: ObjectIdentifier) {
+        guard aerospace != nil, connections[id] != nil else { return }
+        spacesTakers.insert(id)
+        spacesMayHaveChanged()
+    }
+
+    /// The real display a workspace sent off the Virtual Desktop goes to: the Mac's main one, else the first there is.
+    private func spacesMain(_ s: AeroSpacePlan.State) -> AeroSpacePlan.Monitor? {
+        let real = s.monitors.filter { $0.name != Self.spacesDesktop }
+        let main = VirtualStage.screen(for: CGMainDisplayID())?.localizedName
+        return real.first { $0.name == main } ?? real.first
+    }
+
+    private func spacesList() -> WorkspaceList {
+        spaces.map { AeroSpacePlan.list($0, desktop: Self.spacesDesktop, main: spacesMain($0)?.name) } ?? WorkspaceList(workspaces: [])
+    }
+
+    /// Each device that shows them, when it differs from what it has; none while locked (LockPolicy), and all at the unlock.
+    private func spacesPublish() {
+        guard !lockReading.locked else { spacesSent = [:]; return }
+        let list = spacesList()
+        for id in spacesTakers where spacesSent[id] != list {
+            // A Mac that never had any says nothing.
+            guard let connection = connections[id], !(spacesSent[id] == nil && list.workspaces.isEmpty) else { continue }
+            spacesSent[id] = list
+            server.send(spacesMessage(list), to: connection)
+        }
+    }
+
+    private func spacesMessage(_ list: WorkspaceList) -> StreamMessage {
+        StreamMessage(kind: .workspaces, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: Wire.encode(list))
+    }
+
+    /// Whether AeroSpace lays out window `id`, as last read.
+    private func spacesKeep(_ id: CGWindowID) -> Bool { aerospace != nil && AeroSpace.runs && spaces?.window(id)?.tiled == true }
+
+    /// `body` after what was asked before it: its place is taken as this is called, not once a task of its own runs.
+    private func spacesQueue<T: Sendable>(_ body: @escaping @MainActor () async -> T) -> Task<T, Never> {
+        let before = spacesWork
+        let mine = Task { @MainActor in
+            await before?.value
+            return await body()
+        }
+        spacesWorkNumber += 1
+        let number = spacesWorkNumber
+        spacesWork = Task { @MainActor in
+            _ = await mine.value
+            if self.spacesWorkNumber == number { self.spacesWork = nil }
+        }
+        return mine
+    }
+
+    private func spacesInTurn<T: Sendable>(_ body: @escaping @MainActor () async -> T) async -> T { await spacesQueue(body).value }
+
+    /// The Virtual Desktop as AeroSpace numbers it, waited for up to three seconds while the display is new.
+    private func spacesDesktopThere() async -> (state: AeroSpacePlan.State, number: Int)? {
+        for _ in 0..<20 {
+            guard displays.exists(.desktop), let s = await aerospace?.state() else { return nil }
+            if let m = s.monitor(named: Self.spacesDesktop) { return (s, m.number) }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return nil
+    }
+
+    /// A device's pick of window `id` while AeroSpace runs. On the Virtual Desktop it shows (and Open Apps on the Virtual
+    /// Desktop on): brought there, and true. Else its workspace is shown where it is, so the stream never has a parked window.
+    private func spacesTake(window id: CGWindowID, for device: String) async -> Bool {
+        guard aerospace != nil, !lockReading.locked, let s = await spacesLookNow(), let w = s.window(id), !w.away else { return false }
+        let there = target.virtualDesktopApps && virtualDesktopShown && virtualDesktopBounds() != nil
+        let brought = there ? await spacesBring(w.workspace, window: id) : false
+        guard brought else {
+            await spacesInTurn { _ = await self.aerospace?.ask([.init(command: ["focus", "--window-id", String(id)])]) }
+            await catalog.refreshWindows()              // its frame now that it is in sight
+            return false
+        }
+        print("AeroSpace: \(appName(w.bundleID)) picked by \(device): brought to the Virtual Desktop.")
+        broadcastList()
+        return true
+    }
+
+    /// An app picked from the Apps list, for the Virtual Desktop: true, one of its windows is there now; false, it has none
+    /// yet; nil, AeroSpace does not run or would not (as before then).
+    private func spacesBring(app bundleID: String, device: String) async -> Bool? {
+        guard aerospace != nil, AeroSpace.runs, let there = await spacesDesktopThere() else { return nil }
+        guard let w = AeroSpacePlan.window(of: bundleID, on: there.number, order: catalog.infos.map(\.id), in: there.state) else {
+            // One minimized or in full screen is not AeroSpace's to show.
+            return there.state.windows.contains { $0.bundleID == bundleID } ? nil : false
+        }
+        guard await spacesBring(w.workspace, window: w.id) else { return nil }
+        desktopLaunches.took(bundleID)
+        print("AeroSpace: \(appName(bundleID)) opened by \(device): on the Virtual Desktop.")
+        return true
+    }
+
+    /// Workspace `name` onto the Virtual Desktop, `window` with the keys.
+    private func spacesBring(_ name: String, window: CGWindowID?) async -> Bool {
+        let done = await spacesInTurn { () -> Bool in
+            guard let there = await self.spacesDesktopThere() else { return false }
+            return await self.aerospace?.ask(AeroSpacePlan.bring(name, to: there.number, window: window, in: there.state)) ?? false
+        }
+        await spacesLookNow()
+        return done
+    }
+
+    /// A streaming window's workspace shown again where it is.
+    private func spacesShow(_ id: CGWindowID) {
+        guard aerospace != nil, AeroSpace.runs else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))      // AeroSpace takes in the display's going first
+            guard self.active == .window(id), let w = await self.spacesLookNow()?.window(id), !w.away else { return }
+            await self.spacesInTurn { _ = await self.aerospace?.ask([.init(command: ["focus", "--window-id", String(id)])]) }
+        }
+    }
+
+    /// The Virtual Desktop is back: what it had, back on it, before anything asked of it since (its place in the queue is taken
+    /// as the display is made).
+    private func spacesBack() {
+        let kept = spacesKept
+        guard !kept.names.isEmpty || kept.shown != nil else { spacesSettled = true; return }
+        let back = spacesQueue {
+            guard let there = await self.spacesDesktopThere() else { return }
+            _ = await self.aerospace?.ask(AeroSpacePlan.back(kept, to: there.number, in: there.state))
+            self.spacesSettled = self.displays.exists(.desktop)
+        }
+        Task { @MainActor in
+            await back.value
+            await self.spacesLookNow()
+        }
+    }
+
+    /// Kind 52. Brought: to the Virtual Desktop, stepped onto first where its switch is on, else shown on the display it is
+    /// on, which the Desktop then streams. What AeroSpace refuses is said to the device that asked.
+    private func spacesAsked(_ wish: WorkspaceCommand, from connection: NWConnection) async {
+        let id = ObjectIdentifier(connection)
+        guard spacesTakers.contains(id), let s = await spacesLookNow(),
+              let space = s.spaces.first(where: { SafeText.label($0.name, limit: 32) == wish.name }) else { return }
+        var done = false
+        switch wish.action {
+        case WorkspaceCommand.bring:
+            if await stepOntoVirtualDesktop(for: id) {
+                done = await spacesBring(space.name, window: nil)
+            } else {
+                done = await spacesInTurn { await self.aerospace?.ask([.init(command: ["workspace", "--", space.name])]) ?? false }
+                let now = await spacesLookNow()
+                let on = now?.space(space.name).flatMap { p in now?.monitors.first { $0.number == p.monitor }?.name }
+                if done, let stop = catalog.desktopCandidates.first(where: { $0.name == on }) {
+                    let moves = catalog.desktopStop?.id != stop.id
+                    if moves { catalog.chooseDesktopDisplay(stop.uuid) }
+                    if moves || active != .desktop { desktopAsker = id; await handlePick(.desktop) }
+                }
+            }
+        case WorkspaceCommand.send:
+            guard let from = s.monitor(named: Self.spacesDesktop), let to = spacesMain(s) else { return }
+            done = await spacesInTurn { await self.aerospace?.ask(AeroSpacePlan.send(space.name, to: to.number, from: from.number)) ?? false }
+            await spacesLookNow()
+        default:
+            return
+        }
+        print("AeroSpace: workspace \(wish.name), \(wish.action) asked by \(deviceName(connection)): \(done ? "done" : "refused").")
+        guard !done, connections[id] != nil else { return }
+        var answer = spacesList()
+        answer.note = AeroSpacePlan.refused(wish.name, stays: answer.workspaces.first { $0.name == wish.name }?.display)
+        server.send(spacesMessage(answer), to: connection)
+    }
+
+    /// The Desktop on the Virtual Desktop for device `id`, as its button would step there; false where there is none to show.
+    private func stepOntoVirtualDesktop(for id: ObjectIdentifier) async -> Bool {
+        if !virtualDesktopShown || virtualDesktopBounds() == nil {
+            guard catalog.virtualDesktopStop, !lockReading.locked else { return false }
+            for _ in 0..<60 where switching { try? await Task.sleep(for: .milliseconds(50)) }
+            guard !switching, !shuttingDown else { return false }
+            desktopAsker = id
+            let previous = catalog.desktopDisplayUUID
+            catalog.chooseDesktopDisplay(DesktopDisplays.virtualDesktopChoice)
+            await select(.desktop)
+            if virtualDesktopShown { adoptVirtualDesktopDevice(stepper: id) }
+            lookAtVirtualDesktop()
+            // Made in that select, but for the rule that spaces its changes by three seconds.
+            for _ in 0..<80 where virtualDesktopShown && virtualDesktopBounds() == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            if virtualDesktopBounds() == nil { catalog.chooseDesktopDisplay(previous) }
+        }
+        return virtualDesktopShown && virtualDesktopBounds() != nil
     }
 
     /// A window on the Virtual Desktop comes forward there for the device that asked: its app made active (Accessibility, as a
@@ -5883,6 +6217,7 @@ package final class StreamCoordinator {
     private func windowsChanged(_ infos: [WindowInfo]) async {
         // The pointer's rectangle follows the catalog: the Desktop's display, a window's bounds.
         defer { pointer.setGeometry(pointerGeometry(), fps: fps) }
+        spacesMayHaveChanged()
         // Locked, with no window streaming: the devices' list has no windows whatever changed, and no
         // launched app's window is picked (LockPolicy).
         if !lockAllowed.windows, !Self.isWindow(active) { return }
@@ -6091,6 +6426,9 @@ package final class StreamCoordinator {
         // This host repeats a device's held key (KeyRepeat), so a device sends it a hardware keyboard's
         // characters as keys.
         list.keyRepeat = KeyRepeat.generation
+        // The devices' microphones: 1 while this host takes them, 0 while its switch is off or Ship Microphone is
+        // not set up, nothing from a host without a receiver (the CLI); never while locked (LockPolicy.list).
+        list.microphone = micAdvertised
         // This host shows a device's recording of the stream (#284) in its menu and its log, in every
         // list (a locked Mac's too: LockPolicy.list keeps it), so the device's Settings can say so.
         list.recordings = RecordingNotice.generation
@@ -6223,7 +6561,38 @@ package final class StreamCoordinator {
                                       audioNote: t.sendAudio ? s.audio?.note : nil,
                                       sessionPaired: sessionPaired(id))
         state.virtualDesktopState = virtualDesktopState(target: t, snapshot: s, viewport: viewports[id])
+        // The microphone's word for this connection (MicrophoneReceiver), while the list says `microphone`.
+        if micAdvertised != nil { state.microphone = micStates[id] }
         return state
+    }
+
+    /// The call on the phone, for this Mac's own speakers (PrivacyScreen.call).
+    private func followCall() {
+        darken.call(micHeard: micHeardFrom != nil,
+                    phonePlays: config.sendAudio && audioListeners > 0 && micHeardFrom.flatMap { phoneSounds[$0] }?.plays == true)
+    }
+
+    /// The device whose microphone Ship Microphone hears now (nil: none), for the menu.
+    private func micInUseChanged(_ id: ObjectIdentifier?) {
+        micHeardFrom = id
+        followCall()
+        status.update { s in
+            for i in s.devices.indices { s.devices[i].microphone = s.devices[i].id == id }
+        }
+    }
+
+    /// The receiver's kind 16 microphone for the connections whose microphone changed.
+    private func micStatesChanged(_ states: [ObjectIdentifier: MicrophoneState?]) {
+        for (id, s) in states { micStates[id] = s }
+        publishSettings()
+    }
+
+    /// The receiver's word for the window list: the devices hear it at once.
+    private func micAdvertisedChanged(_ value: Int) {
+        guard micAdvertised != value else { return }
+        micAdvertised = value
+        broadcastList()
+        publishSettings()
     }
 
     /// The Virtual Desktop as connection `id` sees it (kind 16's `virtualDesktopState`, phase 2b): whether this Mac can make
@@ -6321,6 +6690,8 @@ package final class StreamCoordinator {
     /// it was sent. Prints nothing, so the CLI's output only changes when a device sends a change.
     private func publishSettings() {
         pushFilesContext()       // the trust list and the devices' names, which every publish follows
+        // The microphone follows the trust list (a device removed, or paired during its session) as kind 16 does.
+        if let microphone { microphone.syncPaired(Dictionary(uniqueKeysWithValues: connections.keys.map { ($0, sessionPaired($0)) })) }
         var messages: [(NWConnection, StreamMessage)] = []
         for (id, connection) in connections {
             let state = settingsState(for: id)

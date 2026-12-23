@@ -1204,6 +1204,46 @@ extension DarkenPolicy {
             on && dark && (access == .allowed || access == .unknown)
         }
 
+        /// What is silent: nothing, whatever this Mac plays through (dark), or its own built-in speakers alone (a call).
+        package enum Silence: Equatable, Sendable { case none, all, builtIn }
+
+        /// A call on the phone (docs/iphone-mic-camera-plan.md, "Second echo"): an app here hears the iPhone's microphone
+        /// and the iPhone plays this Mac's sound. The phone takes out of its microphone only what it plays itself, so this
+        /// Mac's own speakers beside it would send everyone their own voice back. Only where macOS already allows it: a call
+        /// never raises a prompt. The dark's silence covers more, so it wins.
+        package static func silence(dark: Bool, micHeard: Bool, phonePlays: Bool, access: Access) -> Silence {
+            if dark { return .all }
+            return micHeard && phonePlays && access == .allowed ? .builtIn : .none
+        }
+
+        /// Whether a device plays this Mac's sound, by its own report each second (ClientStats.audioBehindMs: none, or -1,
+        /// while it plays nothing). Its Mute is its own and never sent, so being sent the sound says nothing: a call went
+        /// silent on both sides with the iPhone muted (2026-12-22). One second without sound is its engine starting again;
+        /// two are not.
+        package struct PhoneSound: Equatable, Sendable {
+            private var without = 2
+            package init() {}
+            package var plays: Bool { without < 2 }
+            package mutating func report(behindMs: Int?) {
+                without = (behindMs ?? -1) >= 0 ? 0 : min(2, without + 1)
+            }
+        }
+
+        /// Whether Settings says under the microphone's switch that a call may echo.
+        package static func callWarns(_ access: Access) -> Bool { access == .denied || access == .notAsked }
+
+        /// The built-in speakers' UID; headphones in the Mac's own socket are another device.
+        package static let builtInUID = "BuiltInSpeakerDevice"
+
+        /// Whether the output device `uid` is one to silence.
+        package static func covers(_ silence: Silence, uid: String) -> Bool {
+            switch silence {
+            case .none: return false
+            case .all: return true
+            case .builtIn: return uid == builtInUID
+            }
+        }
+
         /// Whether the switch and the Permissions row are shown: macOS 14.2 and later.
         package static func offered(_ access: Access) -> Bool { access != .unavailable }
 
@@ -1221,19 +1261,21 @@ extension DarkenPolicy {
 
         // Settings › Privacy, the row in the form of Screen Recording's and Accessibility's
         package static let rowTitle = "System Audio Recording"
-        package static let rowExplanation = "Lets Ship silence this Mac’s speakers while its screen is dark, when Silence this Mac’s speakers too is on. Nothing is recorded or saved."
+        package static let rowExplanation = "Lets Ship silence this Mac’s speakers while its screen is dark, when Silence this Mac’s speakers too is on, and during a call that your iPhone hears and plays. Nothing is recorded or saved."
         /// The row's status: "Allowed" with a check, else its button.
         package static func rowAllowed(_ access: Access) -> Bool { access == .allowed }
         package static func rowButton(_ access: Access) -> String { access == .notAsked ? "Allow…" : "Open System Settings…" }
 
         // Sill.log
         package static let silencing = "Privacy: this Mac’s speakers are silent while its screen is dark."
+        package static let silencingCall = "Microphone: this Mac’s own speakers are silent while the iPhone hears and plays the call."
         package static let playing = "Privacy: this Mac’s speakers play again."
         package static let notAllowed = "Privacy: Silence this Mac’s speakers too is on, but System Audio Recording is not allowed for Ship (Settings › Privacy); its speakers still play."
         package static func couldNotSilence(_ step: String, _ status: Int32) -> String {
             "Privacy: couldn’t silence this Mac’s speakers (\(step), Core Audio error \(status)); its speakers still play."
         }
         package static let drySilence = "Privacy (dry run): would silence this Mac’s speakers (a muted tap of every app’s sound); nothing is muted."
+        package static let drySilenceCall = "Microphone (dry run): would silence this Mac’s own speakers during the call; nothing is muted."
         package static let dryPlay = "Privacy (dry run): would let this Mac’s speakers play again; nothing was muted."
     }
 }

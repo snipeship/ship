@@ -1457,6 +1457,33 @@ do {
     same(SP.rowTitle, "System Audio Recording", "the row's name, macOS's own")
     check(SP.warning(.denied)?.contains("Settings › Privacy") == true, "the warning points to its row")
     check(SP.rowExplanation.contains("Nothing is recorded or saved."), "the row says nothing is kept")
+    // A call on the phone (docs/iphone-mic-camera-plan.md, "Second echo").
+    for access in all {
+        same(SP.silence(dark: false, micHeard: true, phonePlays: true, access: access), access == .allowed ? .builtIn : .none, "a call: the Mac's own speakers, only where already allowed (\(access))")
+        same(SP.silence(dark: false, micHeard: true, phonePlays: false, access: access), .none, "the phone plays nothing: this Mac's speakers are the call's")
+        same(SP.silence(dark: false, micHeard: false, phonePlays: true, access: access), .none, "no microphone: no echo to stop")
+        same(SP.silence(dark: true, micHeard: true, phonePlays: true, access: access), .all, "dark covers more, so it wins")
+    }
+    // Whether the phone plays, by its own reports.
+    var phone = SP.PhoneSound()
+    check(!phone.plays, "nothing said yet: this Mac's speakers stay the call's")
+    phone.report(behindMs: nil)
+    check(!phone.plays, "muted since it connected: nil")
+    phone.report(behindMs: 0)
+    check(phone.plays, "one second of sound, even with the picture: it plays")
+    phone.report(behindMs: -1)
+    check(phone.plays, "one second without: its engine starting again")
+    phone.report(behindMs: 40); phone.report(behindMs: -1)
+    check(phone.plays, "and another later: counted afresh")
+    phone.report(behindMs: -1)
+    check(!phone.plays, "two together: muted, so this Mac's speakers play again")
+    for _ in 0 ..< 5 { phone.report(behindMs: nil) }
+    phone.report(behindMs: 12)
+    check(phone.plays, "unmuted: at once, however long it was silent")
+    check(SP.covers(.all, uid: "AirPods") && SP.covers(.all, uid: SP.builtInUID), "dark: whatever it plays through")
+    check(SP.covers(.builtIn, uid: "BuiltInSpeakerDevice") && !SP.covers(.builtIn, uid: "BuiltInHeadphoneOutputDevice") && !SP.covers(.builtIn, uid: "AirPods"), "a call: the built-in speakers, never headphones")
+    check(!SP.covers(.none, uid: SP.builtInUID), "nothing: none")
+    same(all.map(SP.callWarns), [false, true, true, false, false], "Settings says so while macOS has not allowed it")
     same(SP.silencing, "Privacy: this Mac’s speakers are silent while its screen is dark.", "the silence's line")
     same(SP.playing, "Privacy: this Mac’s speakers play again.", "and its end")
     check(SP.drySilence.hasPrefix("Privacy (dry run): would silence") && SP.drySilence.hasSuffix("nothing is muted."), "the dry run mutes nothing")

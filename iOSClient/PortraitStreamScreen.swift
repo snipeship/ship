@@ -176,6 +176,7 @@ struct PortraitStreamScreen: View {
     /// arrangement (the switch off, the Desktop or nothing streaming), and in the halves.
     var largerKeyboard: CGFloat? = nil
     /// This device's touch mode on the stream picture (`TouchMode`, issue #178).
+    @AppStorage(LaptopDeckSettings.largeTrackpadKey) private var largeTrackpad = false
     @AppStorage(TouchMode.defaultsKey) private var touchModeRaw = TouchMode.direct.rawValue
     /// The picture's pinch zoom (StreamScreen's; StreamZoom): not watched here, only by the picture's
     /// own view, so a pinch redraws nothing else.
@@ -245,6 +246,14 @@ struct PortraitStreamScreen: View {
         // screen to show them (full screen; the toggle, or nothing yet, in the row's place), #268.
         let keys = ModifierLock.keyRowOnScreen(upright: true, controlsHidden: hidden, rowDisplaced: standIn.map { $0.row == nil } ?? false)
         return ZStack(alignment: .topLeading) {
+            // The laptop's upper half is a screen: the picture fills it (`fills`), and what a picture of another shape
+            // leaves is black, whatever the theme. In the backdrop's colours it looked like a card lying on something.
+            if laptopPose, !preview {
+                Color.black.frame(width: size.width, height: split.controls)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+
             // The screen's backdrop is behind this (StreamScreen). The swipe in's preview, over the hidden picture,
             // brings its own, and nothing of the picture's place (RevealCut.halves): only what is behind the
             // controls' block, its top margin included.
@@ -255,7 +264,7 @@ struct PortraitStreamScreen: View {
                 picturePane(measured: true, keys: keys)
                     .padding(hidden ? EdgeInsets(top: room.minY, leading: room.minX, bottom: max(0, size.height - room.maxY),
                                                  trailing: max(0, size.width - room.maxX))
-                                    : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                                    : EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset))
                     .frame(height: hidden ? size.height : half)
                 // While the key row is alone or the toggle stands in, the window bar, the key row and the
                 // trackpad stay where they are (the thumbnails' scroll, the trackpad's state), out of sight,
@@ -280,7 +289,7 @@ struct PortraitStreamScreen: View {
             // Over the picture (above the input overlay, so a tap on it never reaches the Mac), right
             // after it for VoiceOver.
             if standIn?.toggle == true, !preview {
-                let rect = DuoPosture.keyboardToggle(paneBottom: half - DuoPosture.paneInset, sides: metrics.padSide)
+                let rect = DuoPosture.keyboardToggle(paneBottom: half - inset, sides: metrics.padSide)
                 keyboardToggle
                     .background { KeyboardToggleFrame() }      // the toggle's own 44 pt, before it is placed
                     .placed(rect, in: size)
@@ -401,7 +410,7 @@ struct PortraitStreamScreen: View {
         var parts: [String] = []
         if let row = standIn.row { parts.append("the row \(n(row.minY))–\(n(row.maxY)) (\(n(row.height)) pt)") }
         if standIn.toggle {
-            let rect = DuoPosture.keyboardToggle(paneBottom: split.picture - DuoPosture.paneInset, sides: metrics.padSide)
+            let rect = DuoPosture.keyboardToggle(paneBottom: split.picture - inset, sides: metrics.padSide)
             parts.append("the toggle at \(n(rect.minX)),\(n(rect.minY)) (\(n(rect.width)) pt)")
         }
         let what = parts.isEmpty ? "nothing yet (a reading on its way)" : parts.joined(separator: " and ")
@@ -416,6 +425,18 @@ struct PortraitStreamScreen: View {
 
     /// The laptop pose of the iPhone Duo's inner display: the lower half is a MacBook's (LaptopDeck).
     private var laptopPose: Bool { duoFold.horizontalBand != nil && !metrics.phone }
+    /// The laptop's picture goes to the edges of the glass, corners and all (Look and feel's Fill the screen).
+    private var fills: Bool { laptopPose && Look.shared.fillScreen }
+    /// The halves' margin round the picture.
+    private var inset: CGFloat { fills ? 0 : DuoPosture.paneInset }
+    /// How much further in Ship's own marks on the picture stand where it reaches the screen's round corners (55 pt).
+    private var corner: CGFloat { fills ? 8 : 0 }
+    /// The fold's band, which nothing is put on: the keyboard's metal comes up over it to meet the picture. Not in the
+    /// swipe in's preview, which draws nothing of the picture's place.
+    private var hinge: CGFloat {
+        guard fills, !preview, let band = duoFold.horizontalBand else { return 0 }
+        return max(0, band.maxY.rounded(.up) - max(0, band.minY.rounded(.down)))
+    }
 
     /// From the controls' top to the window bar: closer in the laptop pose, whose deck wants the height for its keys.
     private var barTop: CGFloat { laptopPose ? 2 : metrics.padTop }
@@ -442,11 +463,12 @@ struct PortraitStreamScreen: View {
                 windowBar(width: width - 2 * metrics.padSide)
                     .padding(.top, barTop)
                     .padding(.horizontal, metrics.padSide)
-                LaptopDeck(size: CGSize(width: geo.size.width, height: max(0, geo.size.height - bar)), plateAbove: bar,
+                LaptopDeck(size: CGSize(width: geo.size.width, height: max(0, geo.size.height - bar)), plateAbove: bar + hinge,
                            latched: $latched, locked: $locked,
                            active: !hidden && !settingsOpen && !drawerOpen && !tourOpen && !preview,
                            send: { client.sendFromKeyRow($0) },
-                           showSystemKeyboard: { overlay.toggleKeyboard() }, model: deck) { pad in
+                           showSystemKeyboard: { overlay.toggleKeyboard() }, model: deck,
+                           microphone: client.micHeard ? LaptopDeckMicrophone(muted: client.micMuted) { client.setMicrophoneMuted(!client.micMuted) } : nil) { pad in
                     if !preview {
                         TrackpadView(send: { sendWithDeck($0) },
                                      setPointer: { client.setOwnPointer($0, from: .trackpad) },
@@ -735,7 +757,7 @@ struct PortraitStreamScreen: View {
 
     private func livePicturePane(measured: Bool, keys: Bool) -> some View {
         ZStack {
-            PanePicture(client: client, zoom: zoom, videoSize: client.videoSize, hidden: hidden, dimmed: drawerOpen)
+            PanePicture(client: client, zoom: zoom, videoSize: client.videoSize, hidden: hidden || fills, dimmed: drawerOpen)
             InputOverlay(videoSize: client.videoSize,
                          send: { sendWithDeck($0) },
                          setOwnPointer: { client.setOwnPointer($0, from: $1) },
@@ -774,9 +796,10 @@ struct PortraitStreamScreen: View {
         }
         // What the picture's place says while there is no picture (the first moments, a locked Mac), under the link's
         // line.
-        .overlay { PictureCover(client: client, shape: PanePicture.shape(hidden: hidden)) }
+        .overlay { PictureCover(client: client, shape: PanePicture.shape(hidden: hidden || fills)) }
         // A recording's count and light (#284), over the cover too: it records what the Mac sends.
-        .overlay { OverPicture(videoSize: client.videoSize) { RecordingLight(client: client, linkLineShown: linkLine != nil) } }
+        .overlay { OverPicture(videoSize: client.videoSize) { RecordingLight(client: client, linkLineShown: linkLine != nil).padding(corner) } }
+        .overlay { OverPicture(videoSize: client.videoSize) { MicrophoneLight(client: client, onDeck: laptopPose && !largeTrackpad).padding(corner) } }
         .overlay(alignment: .top) { LinkLineView(text: linkLine, lines: linkLineLines) }
         // Full screen: the picture as one element for VoiceOver, Switch Control and Voice Control.
         .overlay { HiddenPictureElement(hidden: hidden, mac: client.macName.isEmpty ? "The Mac" : client.macName, show: showChrome) }

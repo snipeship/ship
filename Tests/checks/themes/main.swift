@@ -50,9 +50,9 @@ for theme in SeaTheme.allCases {
     check("\(theme.title): the surfaces keep their order, deep to light", l == l.sorted() && Set(l).count == 4)
     check("\(theme.title): has its one line", theme.line.hasSuffix(".") && theme.line.count < 90 && !theme.line.contains("'"))
 }
-check("the themes are nine, each with a name of its own", SeaTheme.allCases.count == 9 && Set(SeaTheme.allCases.map(\.title)).count == 9)
+check("the themes are ten, each with a name of its own", SeaTheme.allCases.count == 10 && Set(SeaTheme.allCases.map(\.title)).count == 10)
 let accentsOf = SeaTheme.allCases.map { $0.tones(own: 0x2E7D6B).accent }
-check("…and an accent of its own", Set(accentsOf).count == 9)
+check("…and an accent of its own", Set(accentsOf).count == 10)
 
 // The sky.
 for theme in SeaTheme.allCases {
@@ -76,6 +76,14 @@ for theme in SeaTheme.allCases {
 // Open Sea as drawn, Midnight black.
 check("Open Sea is the standard, exactly as drawn", SeaTheme.standard == .openSea && SeaTheme.openSea.tones(own: 0xFF0000) == Tones.openSea)
 check("Midnight is true black", SeaTheme.midnight.tones(own: 0).deep == 0 && SeaTheme.midnight.tones(own: 0).bar == 0 && SeaTheme.midnight.scenery(own: 0, time: .day).skyTop == 0)
+let black = SeaTheme.black.tones(own: 0), unlit = SeaTheme.black.scenery(own: 0, time: .day)
+check("Black is black wherever nothing stands on it", [black.deep, black.bar, black.trackpad, black.groundTop, black.groundLow, black.veilTop, black.veilLow, unlit.skyTop, unlit.skyLow, unlit.waterDeep].allSatisfy { $0 == 0 })
+check("…with no colour in any surface or word", [black.control, black.panel, black.row, black.thumbBody, black.thumbTitleBar, black.iconFallback, black.text, black.muted, black.barLabel].allSatisfy { Tone($0).c < 0.006 })
+for finish in [KeyFinish.theme, .black] {
+    let d = DeckTones.make(finish, tones: black, water: SeaTheme.black.water(own: 0))
+    check("…its keyboard's metal black too, \(finish.title), the caps just out of it", d.well == 0 && Tone(d.plateTop).l < 0.17 && Tone(d.padLow).l < 0.18 && Tone(d.capFoot.0).l > Tone(d.plateTop).l)
+}
+check("…and Space Black in every other theme as it was", SeaTheme.allCases.filter { $0 != .black }.allSatisfy { DeckTones.make(.black, tones: $0.tones(own: 0), water: $0.water(own: 0)).plateTop == 0x313338 })
 
 // What is stored.
 check("every theme read back by its name", SeaTheme.allCases.allSatisfy { SeaTheme.stored($0.rawValue) == $0 })

@@ -160,6 +160,18 @@ struct PermissionsSection: View {
                     permissions.requestSystemAudio()
                 }
             }
+            // Ship Microphone, while it is turned on or installed: installed once, with an administrator's password.
+            let microphone = model.coordinator?.status.snapshot.microphoneSetup ?? .unavailable
+            if MicrophoneSetup.Copy.rowShown(switchOn: model.settings.config.deviceMicrophone, microphone) {
+                MicrophoneRow(state: microphone, busy: model.microphoneInstaller.busy != nil) {
+                    switch microphone {
+                    case .setUp: model.microphoneInstaller.openSoundSettings()
+                    case .notLoaded: model.microphoneInstaller.run(.restart)
+                    case .missing, .old: model.microphoneInstaller.run(.install)
+                    case .unavailable: break
+                    }
+                }
+            }
             // AGENT-RULES rule 16: Removable Volumes, for the Apps list's external drives (#370) and a files folder on one (#391).
             RemovableVolumesRow(access: permissions.removableVolumes) {
                 permissions.openPrivacyPane(RemovableVolumesPermission.anchor)

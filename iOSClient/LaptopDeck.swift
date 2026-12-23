@@ -25,6 +25,12 @@ enum LaptopDeckSettings {
     static let hapticsKey = "Sill.laptopDeckHaptics"
 }
 
+/// This device's microphone while the Mac hears it: whether it is muted, and the button's tap.
+struct LaptopDeckMicrophone {
+    let muted: Bool
+    let toggle: () -> Void
+}
+
 struct LaptopDeck<Pad: View>: View {
     /// The room under the window bar, down to the foot of the screen.
     let size: CGSize
@@ -40,6 +46,8 @@ struct LaptopDeck<Pad: View>: View {
     let showSystemKeyboard: () -> Void
     /// The stream screen's: what is clicked on the picture and the trackpad goes through it (`LaptopDeckModel.carry`).
     let model: LaptopDeckModel
+    /// Nil while nothing on the Mac uses this device's microphone.
+    var microphone: LaptopDeckMicrophone? = nil
     @ViewBuilder let trackpad: (LaptopDeckPad) -> Pad
 
     @AppStorage(LaptopDeckSettings.largeTrackpadKey) private var largeTrackpad = false
@@ -84,6 +92,12 @@ struct LaptopDeck<Pad: View>: View {
                     .deckPlaced(rect)
                     .transition(.opacity)
             }
+            if let rect = layout.microphoneButton, let microphone {
+                restButton(microphone.muted ? "mic.slash.fill" : "mic.fill", MicrophonePolicy.Copy.mute(muted: microphone.muted),
+                           hint: MicrophonePolicy.Copy.muteHint, tint: microphone.muted ? Palette.barLabel : .orange, action: microphone.toggle)
+                    .deckPlaced(rect)
+                    .transition(.opacity)
+            }
             if let rect = layout.trackpadSizeButton {
                 restButton("arrow.up.left.and.arrow.down.right", "Large trackpad", hint: "Puts the keyboard away", action: { setLarge(true) })
                     .deckPlaced(rect)
@@ -98,12 +112,12 @@ struct LaptopDeck<Pad: View>: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28)) { largeTrackpad = large }
     }
 
-    /// The two quiet buttons in the palm rests.
-    private func restButton(_ symbol: String, _ label: String, hint: String, action: @escaping () -> Void) -> some View {
+    /// The quiet buttons in the palm rests.
+    private func restButton(_ symbol: String, _ label: String, hint: String, tint: Color = Palette.barLabel, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Palette.barLabel)
+                .foregroundStyle(tint)
                 .frame(width: LaptopDeckLayout.buttonSize, height: LaptopDeckLayout.buttonSize)
                 .contentShape(Rectangle())
         }

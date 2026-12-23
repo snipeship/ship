@@ -21,6 +21,8 @@ import StreamProtocol
 /// preferences, each read where it acts and never sent. Errors show inline, never in alerts.
 struct HostSettingsPanel: View {
     @ObservedObject var client: StreamClient
+    /// Share Microphone, the app's one switch (MicrophoneSwitch; docs/microphone-plan.md).
+    @ObservedObject private var microphoneSwitch = MicrophoneSwitch.shared
     /// Done, Esc or ⌘., and the VoiceOver escape gesture.
     let close: () -> Void
     /// Pair This iPhone…: the stream screen puts the panel away and covers the stream with the pairing overlay.
@@ -176,7 +178,7 @@ struct HostSettingsPanel: View {
         if let page = Page(rawValue: word) { return (page, nil, nil) }
         if let section = SettingsPane.Section(rawValue: word) { return (nil, section, nil) }
         switch word {
-        case "mute": return (nil, .sound, nil)
+        case "mute", "mic": return (nil, .sound, nil)
         case "pip", "fullscreen": return (nil, .picture, nil)
         case "reverse", "follow", "touch", "holddrag", "pinch", "keys": return (nil, .controls, nil)
         case "clipboard", "clipboardgroup": return (.files, nil, nil)
@@ -779,6 +781,29 @@ struct HostSettingsPanel: View {
             Footer("Update Ship on \(mac) to hear it here.")
         } else if send == true {
             Footer("\(macFirst) keeps playing its sound too.")
+        }
+        microphoneRows
+    }
+
+    /// This device's microphone as Ship Microphone on the Mac (docs/iphone-mic-camera-plan.md), shown as
+    /// MicrophonePolicy.row says: none for a Mac that cannot take it or a locked one, off and dimmed with the reason while
+    /// it cannot. Turning it on asks iOS's permission the first time; refused, it goes back off and says so.
+    @ViewBuilder private var microphoneRows: some View {
+        if case .shown(let enabled, let footnote) = client.microphoneRow {
+            Rows {
+                ToggleRow(title: MicrophonePolicy.Copy.rowTitle,
+                          isOn: Binding(get: { microphoneSwitch.on || microphoneSwitch.asking },
+                                        set: { on in client.noteAction(); microphoneSwitch.set(on) }))
+                    .disabled(!enabled)
+                    .accessibilityHint(MicrophonePolicy.Copy.rowSpoken(mac: mac, device: device))
+                if microphoneSwitch.permission == .denied {
+                    NavRow(title: MicrophonePolicy.Copy.openSettings) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
+            }
+            .padding(.top, 10)
+            Footer(footnote)
         }
     }
 

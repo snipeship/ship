@@ -145,8 +145,10 @@ final class AudioCapture: NSObject, AudioSource, SCStreamOutput, SCStreamDelegat
                   + "\(Int(((now - time) * 1000).rounded())) ms after its time stamp.")
             tallyStart = time
         }
+        let silent = !samples.contains { $0 != 0 }
+        if silent { Stats.shared.bump("aud.silent") }
         if !tallyDone, let start = tallyStart {
-            tally.add(frames: frames, sampleRate: rate, hostTime: time, silent: !samples.contains { $0 != 0 })
+            tally.add(frames: frames, sampleRate: rate, hostTime: time, silent: silent)
             if time - start >= 60 {
                 tallyDone = true
                 print(tally.line)

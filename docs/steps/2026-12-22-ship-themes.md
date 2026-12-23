@@ -28,3 +28,16 @@ scripts, which nothing here runs and which still name Sill's repository.
 
 **Not tried on a device yet:** the haptics' two strengths and the key sounds; how the glass styles look on the Duo's own
 screen; iOS's alert when an icon changes.
+
+**Black, and the laptop's screen filled** (2026-12-22, the owner, of a photo of the Duo half-folded: "notice the blue
+borders/etc., which make it feel like it's not a real laptop"; "can we have a fully black theme"; then "no need for a
+laptop-style frame, which would give us less screen space"). The blue was `StreamBackdrop`, the shown window's colours.
+- Black, a tenth theme: every ground 0, no hue in any surface, the keyboard's metal and Space Black near black in it, and
+  no window colour behind the controls whatever that switch says (`Look.takesWindowColour`).
+- Half-folded, the picture goes to the edges of the upper half: 669x455 pt, was 653x439. What a picture of another shape
+  leaves is black in every theme. The keyboard's metal comes up over the fold's band to meet it, so no strip is empty.
+- Look and feel, Laptop screen, Fill the screen (`Sill.fillScreen`, on): off gives the 8 pt margin back, for the corners.
+  The recording and microphone marks stand 8 pt further in when it is on.
+
+Checked: themes (155; 18 of 18 mutants), duo, full-screen, tour, repo-rules, and an iOS build. Installed on the
+Duo as build 10 the same day; not looked at on it yet.

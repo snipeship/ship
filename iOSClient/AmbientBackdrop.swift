@@ -103,7 +103,7 @@ struct StreamBackdrop: View {
 
     private var look: (image: UIImage?, source: AnyHashable) {
         if client.lockWhy != nil, !client.lockView { return (nil, "locked") }
-        if !Look.shared.windowColour { return (nil, "water") }
+        if !Look.shared.takesWindowColour { return (nil, "water") }
         if case .window(let id) = client.active { return (client.thumbnails[id], id) }
         return (client.windows.first.flatMap { client.thumbnails[$0.id] }, "desktop")
     }

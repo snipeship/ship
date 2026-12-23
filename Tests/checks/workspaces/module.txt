@@ -1,0 +1,5 @@
+Sources/SillHost/AeroSpacePlan.swift
+Sources/StreamProtocol/Workspaces.swift
+Sources/StreamProtocol/SafeText.swift
+Sources/StreamProtocol/Switcher.swift
+Sources/StreamProtocol/StreamMessage.swift

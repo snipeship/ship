@@ -4,7 +4,8 @@ list first (the floor, the dedupe, the guard, the late test, the jump, the steps
 rising at once, the output latency in the need, the IO buffer in the late test, a segment's priming, a
 packet after a gap, a hand-over's dedupe, a duplicate counted), then the rest of the rules.
 usage: mutants.py"""
-import os, subprocess, sys
+import os, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 SP = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(SP, "..", "..", ".."))   # the repository
 OUT = os.path.join(ROOT, ".build", "checks", "audio-playout")
@@ -75,7 +76,7 @@ MUTANTS = {
     "M32 the hand's deadline from the packet's start (no headroom)": (
         "        return time(ofSample: h.tailStart) - ioBuffer - Self.margin",
         "        return time(ofSample: h.start) - ioBuffer - Self.margin"),
-    "M33 the picture's window kept at a step": ("        above = nil\n        frameArrivals = []\n        frameRaws = []\n        frameHead = 0\n        sortedRaws = []\n        lastPictureRaw = nil\n        owe(.step)",
+    "M33 the picture's window kept at a step": ("        above = nil\n        forgetMicrophone()\n        frameArrivals = []\n        frameRaws = []\n        frameHead = 0\n        sortedRaws = []\n        lastPictureRaw = nil\n        owe(.step)",
                                                 "        above = nil\n        owe(.step)"),
     "M34 a jump drops even within half a packet": ("                if jumpOwed, chain - start > Double(framesPerPacket) / 2 {",
                                                    "                if jumpOwed {"),
@@ -85,28 +86,62 @@ MUTANTS = {
     "M36 a step's second without a count": ("                if arrival - run.since >= 1, run.count >= Self.stepPackets {",
                                             "                if arrival - run.since >= 0.2 {"),
     "M37 a packet past the hand's deadline follows it (the timer's turn not given first)": (
-        "        if hand != nil, let d = deadline, now >= d { out.add(handOver(fadeOut: true)) }\n", ""),
+        "        out.add(tick(now: now))\n", ""),
     "M38 a packet that waited behind the engine counted when the playout took it": (
         "        let arrival = came ?? now\n", "        let arrival = now\n"),
+    # The microphone's mode (docs/iphone-mic-camera-plan.md: rules 14 to 16).
+    "M39 the microphone's cover the largest": ("public static let coveredShare = 0.98", "public static let coveredShare = 1.0"),
+    "M40 the microphone's cover the median": ("public static let coveredShare = 0.98", "public static let coveredShare = 0.5"),
+    "M41 frames taken in the microphone's mode": ("        guard mode == .sound else { return }\n", ""),
+    "M42 the picture's guard in the microphone's mode": (
+        "let guardDelay = mode == .sound ? lag.map { $0 + 1 / streamFPS } ?? -.infinity : -.infinity",
+        "let guardDelay = lag.map { $0 + 1 / streamFPS } ?? -.infinity"),
+    "M43 stale sound decoded": ("if mode == .microphone, let floor, arrival - stamp - floor > Self.staleAfter {", "if false, let floor, arrival - stamp - floor > Self.staleAfter {"),
+    "M44 stale sound in the cover": ("        if let staleAt, arrival - staleAt < Self.staleSettles { return }\n", ""),
+    "M54 what came with stale sound in the cover": ("public static let staleSettles = 0.5", "public static let staleSettles = 0.0"),
+    "M55 one frame a packet however far behind": ("public static let hurryLimit = 4", "public static let hurryLimit = 1"),
+    "M56 the Mac's sound hurried": ("if mode == .microphone, correcting < 0 {", "if correcting < 0 {"),
+    "M57 four frames in one place": ("            let from = half + length * k / count\n", "            let from = half\n"),
+    "M45 the Mac's sound concealed": ("guard mode == .microphone, !jumpOwed, let h = hand else { return false }", "guard !jumpOwed, let h = hand else { return false }"),
+    "M46 four concealed in a row": ("return h.packet.concealed < Self.concealedLimit", "return h.packet.concealed <= Self.concealedLimit"),
+    "M47 nothing concealed at the deadline": ("if mayConceal { out.add(conceal()) } else {", "if false { out.add(conceal()) } else {"),
+    "M48 a gap in the seqs not filled": ("for _ in 0..<missing { out.add(conceal()) }", "for _ in 0..<0 { out.add(conceal()) }"),
+    "M49 no blend after a run": ("let blends = h.packet.concealed > 0", "let blends = false"),
+    "M50 a packet whose place was filled dropped": (
+        "            let blends = h.packet.concealed > 0\n",
+        "            if a.seq != h.packet.seq &+ 1 { second.late += 1; out.discards.append(a.id); return out }\n            let blends = h.packet.concealed > 0\n"),
+    "M52 the microphone's window never forgets": (
+        "while micHead < micRaws.count, micRaws[micHead].arrival <= arrival - Double(Self.floorSeconds) {", "while false {"),
+    "M53 the cover said from the first packet": ("public static let coverPackets = 100", "public static let coverPackets = 1"),
 }
-caught = 0
-for name, (old, new) in MUTANTS.items():
+only = os.environ.get("ONLY")   # ONLY=M4: the mutants whose name has it, while working on them
+if only: MUTANTS = {k: v for k, v in MUTANTS.items() if re.search(only, k)}
+
+
+def judge(item):
+    """One mutant, compiled and run in a folder of its own: (caught, its line)."""
+    name, (old, new) = item
     if orig.count(old) != 1:
-        print(f"{name}: NOT APPLIED (pattern found {orig.count(old)} times)"); continue
-    path = os.path.join(OUT, "mutant.swift")
-    open(path, "w").write(orig.replace(old, new))
-    b = subprocess.run(["swiftc", "-O", path, os.path.join(SP, "main.swift"), "-o", os.path.join(OUT, "mutant")],
-                       capture_output=True, text=True)
-    if b.returncode != 0:
-        print(f"{name}: DOES NOT COMPILE\n{b.stderr[:600]}"); continue
-    try:
-        r = subprocess.run([os.path.join(OUT, "mutant"), "1000"], capture_output=True, text=True, timeout=600)
-        out, code = r.stdout, r.returncode
-    except subprocess.TimeoutExpired:
-        out, code = "FAIL (timed out)", 1
+        return False, f"{name}: NOT APPLIED (pattern found {orig.count(old)} times)"
+    with tempfile.TemporaryDirectory(dir=OUT) as t:
+        path, exe = os.path.join(t, "AudioPlayout.swift"), os.path.join(t, "mutant")
+        open(path, "w").write(orig.replace(old, new))
+        b = subprocess.run(["swiftc", "-O", path, os.path.join(SP, "main.swift"), "-o", exe], capture_output=True, text=True)
+        if b.returncode != 0:
+            return False, f"{name}: DOES NOT COMPILE\n{b.stderr[:600]}"
+        try:
+            r = subprocess.run([exe, "1000"], capture_output=True, text=True, timeout=600)
+            out, code = r.stdout, r.returncode
+        except subprocess.TimeoutExpired:
+            out, code = "FAIL (timed out)", 1
     failed = [l[5:] for l in out.splitlines() if l.startswith("FAIL")]
-    ok = code != 0
-    caught += ok
-    print(f"{'caught' if ok else 'MISSED'} {name}: {len(failed)} failing, e.g. {[f[:110] for f in failed[:2]]}")
+    return code != 0, f"{'caught' if code else 'MISSED'} {name}: {len(failed)} failing, e.g. {[f[:110] for f in failed[:2]]}"
+
+
+caught = 0
+with ThreadPoolExecutor(8) as pool:   # eight at a time
+    for ok, line in pool.map(judge, MUTANTS.items()):
+        caught += ok
+        print(line)
 print(f"{caught} of {len(MUTANTS)} mutants caught")
 sys.exit(0 if caught == len(MUTANTS) else 1)

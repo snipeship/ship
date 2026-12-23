@@ -100,6 +100,8 @@ struct World {
     /// A decode fails at these seqs of the first epoch.
     var decodeFails: Set<Int> = []
     var label = ""
+    /// What the model times: the Mac's sound, or a device's microphone on the Mac (no picture).
+    var mode = AudioPlayout.Mode.sound
 
     func wall(_ t: Double) -> Double {
         wallBase + t * (1 + hostDrift) + hostSteps.filter { $0.at <= t }.reduce(0) { $0 + $1.by }
@@ -130,7 +132,7 @@ struct Played {
 
 final class Run {
     let w: World
-    var model = AudioPlayout()
+    var model: AudioPlayout
     var played: [Played] = []
     /// One per packet: its first part; and the tails.
     var packets: [Played] { played.filter(\.first) }
@@ -147,6 +149,8 @@ final class Run {
     var duplicatesSent = 0
     var dupChangedWindows = 0
     var formatsIgnored = 0
+    /// The microphone's concealed packets (rule 15): the frames each was given.
+    var concealed: [Int: Int] = [:]
     /// The jumps the model reported for the console (`takeJump`): when, how far and why.
     var jumpsMade: [(t: Double, by: Double, cause: AudioPlayout.JumpCause)] = []
     // The output: the timeline starts at t0 (nil: not running), in IO-sized renders.
@@ -162,9 +166,24 @@ final class Run {
 
     init(_ w: World, seed: UInt64 = 7) {
         self.w = w
+        model = AudioPlayout(mode: w.mode)
         outputLatency = w.outputLatency
         io = w.io
         rng = RNG(seed)
+    }
+
+    /// What the playout itself adds, as heard: the median time from stamp to ear of the packets scheduled in `span`, less
+    /// the least any packet took from its stamp to here.
+    func heard(_ span: ClosedRange<Double>) -> Double {
+        let d = packets.filter { span.contains($0.scheduledAt) }.map { $0.ear - ($0.stamp - wallBase) }.sorted()
+        guard let least = packets.map({ $0.arrival - ($0.stamp - wallBase) }).min(), !d.isEmpty else { return 99 }
+        return d[d.count / 2] - least
+    }
+
+    /// The same for the latest packet of `span`.
+    func latest(_ span: ClosedRange<Double>) -> Double {
+        guard let least = packets.map({ $0.arrival - ($0.stamp - wallBase) }).min() else { return 99 }
+        return (packets.filter { span.contains($0.scheduledAt) }.map { $0.ear - ($0.stamp - wallBase) }.max() ?? 99) - least
     }
 
     func violation(_ s: String) { if violations.count < 20 { violations.append(s) } }
@@ -201,6 +220,7 @@ final class Run {
     }
 
     func schedule(_ s: AudioPlayout.Schedule, _ now: Double) {
+        if s.concealed > 0 { conceal(s, now); return }
         guard let k = kept[s.id] else { violation("scheduled an id never kept: \(s.id)"); return }
         guard t0 != nil else { violation("scheduled with no engine running: seq \(s.seq)"); return }
         if discarded.contains(s.id) { violation("scheduled a discarded packet: seq \(s.seq)") }
@@ -237,10 +257,13 @@ final class Run {
         let slack = 2e-5 + abs(w.outDrift) * (max(0, ahead) + staleness + io) + 2 * w.readingJitter
         if ahead < io + AudioPlayout.margin - slack { violation("seq \(s.seq)'s \(s.part) scheduled \(String(format: "%.4f", ahead * 1000)) ms before it goes out (IO \(ms(io)))") }
         if T(start) - io < k.arrival { violation("seq \(s.seq) renders before it arrives") }
-        if abs(s.change) > 1 || (s.part == .tail && s.change != 0) { violation("seq \(s.seq): \(s.change) frames changed in its \(s.part)") }
+        if s.change > 1 || s.change < (w.mode == .microphone ? -4 : -1) || (s.part == .tail && s.change != 0) { violation("seq \(s.seq): \(s.change) frames changed in its \(s.part)") }
         if s.frames != s.count + s.change { violation("seq \(s.seq): \(s.frames) frames, \(s.count) and changed \(s.change)") }
         if !k.good { violation("seq \(s.seq) played though decoded on a reset decoder mid-segment") }
         if abs(s.stamp - k.firstStamp) > 1e-7 { violation("seq \(s.seq) placed by \(s.stamp), its first kept frame's stamp is \(k.firstStamp)") }
+        if first, s.blends, !s.fadeIn { violation("seq \(s.seq) after a concealed run without a fade in") }
+        if first, s.at == nil, lastConcealed != s.blends { violation("seq \(s.seq): \(s.blends ? "blends into no run" : "follows a run and does not blend")") }
+        lastConcealed = false
         if first, k.fadeIn, !s.fadeIn { violation("seq \(s.seq) after a join played without a fade in") }
         if s.fadeIn && !first { violation("seq \(s.seq): a fade in on its tail after its body") }
         if s.fadeOut && s.part != .tail { violation("seq \(s.seq): a fade out on its body") }
@@ -249,6 +272,22 @@ final class Run {
         played.append(Played(id: s.id, part: s.part, first: first, seq: s.seq, epoch: s.epoch, start: start, frames: s.frames,
                               stamp: s.stamp, scheduledAt: now, arrival: k.arrival, fadeIn: s.fadeIn, fadeOut: s.fadeOut,
                               change: s.change, decision: s.decision, ear: T(start) + outputLatency, contiguous: s.at == nil))
+    }
+
+    var lastConcealed = false
+    /// Rule 15: a concealed part follows what is scheduled, at most three in a row, in the microphone's mode alone.
+    func conceal(_ s: AudioPlayout.Schedule, _ now: Double) {
+        if w.mode != .microphone { violation("the Mac's sound concealed at seq \(s.seq)") }
+        if s.concealed > AudioPlayout.concealedLimit { violation("\(s.concealed) concealed in a row at seq \(s.seq)") }
+        if kept[s.id] != nil || discarded.contains(s.id) { violation("concealed id \(s.id) is a packet's") }
+        if s.part == .body, concealed.updateValue(s.count + AudioPlayout.fadeFrames, forKey: s.id) != nil { violation("concealed twice: \(s.id)") }
+        guard concealed[s.id] == w.F else { violation("a concealed tail without its body, or of \(concealed[s.id] ?? 0) frames"); return }
+        guard t0 != nil, let end = playerEnd, s.at == nil, abs(end - s.start) <= 0.5 else { violation("concealed apart from what plays: seq \(s.seq)"); return }
+        if s.fadeIn || s.change != 0 || s.frames != s.count { violation("a concealed part faded in or changed") }
+        let moved = abs(w.outDrift) * (staleness + io + AudioPlayout.margin) + 2 * w.readingJitter + 1e-6
+        if s.goesOut - now < io + AudioPlayout.margin - moved { violation("concealed too late to be heard: seq \(s.seq)") }
+        playerEnd = end + Double(s.frames)
+        lastConcealed = true
     }
 
     /// The events, in time order.
@@ -478,6 +517,8 @@ final class Run {
     var totalJumps: Int { seconds.reduce(0) { $0 + $1.s.jumps } }
     func jumps(after t: Double) -> Int { seconds.filter { $0.t > t }.reduce(0) { $0 + $1.s.jumps } }
     func jumps(between a: Double, _ b: Double) -> Int { seconds.filter { $0.t > a && $0.t <= b + 1 }.reduce(0) { $0 + $1.s.jumps } }
+    var totalConcealed: Int { seconds.reduce(0) { $0 + $1.s.concealed } }
+    func concealedAfter(_ t: Double) -> Int { seconds.filter { $0.t > t }.reduce(0) { $0 + $1.s.concealed } }
     func late(between a: Double, _ b: Double) -> Int { seconds.filter { $0.t > a && $0.t <= b + 1 }.reduce(0) { $0 + $1.s.late } }
     /// Packets placed (their first part scheduled) after `t`.
     func playedAfter(_ t: Double) -> [Played] { packets.filter { $0.scheduledAt > t } }
@@ -639,6 +680,14 @@ do {
     var n0 = sine, n1 = sine
     AudioPlayout.change(&n0, &n1, by: 0)
     check(n0 == sine, "no change for 0")
+    // Rule 17: four at once, each in its own quarter of the middle half.
+    for by in [-4, -3, 4] {
+        var a = sine, b = sine
+        AudioPlayout.change(&a, &b, by: by)
+        let step = zip(a, a.dropFirst()).map { abs($1 - $0) }.max() ?? 1, was = zip(sine, sine.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+        check(a.count == sine.count + by && a == b && step < was * 2.1, "\(by) frames: \(a.count) of \(sine.count), no click (\(step) between two frames, \(was) before)")
+        check(Array(a.prefix(sine.count / 4)) == Array(sine.prefix(sine.count / 4)) && a.last == sine.last, "\(by) frames: the ends as they were")
+    }
 }
 
 // MARK: - Scenarios
@@ -1098,6 +1147,149 @@ do {
     check(!p.decode && p.id == nil && m.floor != nil, "muted: the floor counts it, nothing decoded")
 }
 
+// MARK: - The microphone's mode (docs/iphone-mic-camera-plan.md: rules 14 to 16)
+
+do {
+    var m = AudioPlayout(mode: .microphone)
+    check(m.mode == .microphone && AudioPlayout().mode == .sound, "the sound's mode by default, the microphone's when asked")
+    check(abs(m.cover(now: 0) - 0.040) < 1e-12, "the microphone's cover starts at 40 ms at home")
+    m.away(true)
+    check(abs(m.cover(now: 0) - 0.150) < 1e-12, "and at 150 ms away, as the sound's")
+    m.away(false)
+    _ = m.format(epoch: 1, framesPerPacket: 480, primingFrames: 240, cookie: Data([1]))
+    m.frame(stamp: 10, arrival: 10.5)
+    _ = m.packet(epoch: 1, seq: 0, stamp: 9.99, segmentStart: true, now: 10.0)
+    check(m.pictureLag(now: 10.6) == nil, "a frame fed in the microphone's mode is not taken: no picture's lag")
+    check(abs(m.delay(now: 10.6, lag: 0.5) - m.need(now: 10.6)) < 1e-12, "no picture's guard: the delay is the need, whatever lag is offered")
+    var sound = AudioPlayout()
+    sound.latency(output: 0.01, io: 0.005, refresh: 1.0 / 60, streamFPS: 60)
+    _ = sound.format(epoch: 1, framesPerPacket: 480, primingFrames: 240, cookie: Data([1]))
+    _ = sound.packet(epoch: 1, seq: 0, stamp: 9.99, segmentStart: true, now: 10.0)
+    check(sound.delay(now: 10.6, lag: 0.5) > 0.5, "the sound's mode keeps its guard")
+}
+do {
+    // Rule 14, by hand: 100 packets a second, `excess(n)` ms over the floor.
+    func cover(_ count: Int, _ excess: (Int) -> Double) -> Double {
+        var m = AudioPlayout(mode: .microphone)
+        _ = m.format(epoch: 1, framesPerPacket: 480, primingFrames: 240, cookie: Data([1]))
+        var t = 0.0
+        for n in 0..<count {
+            t = 100 + Double(n) * 0.010
+            _ = m.packet(epoch: 1, seq: UInt32(n), stamp: t - 0.005 - excess(n) / 1000, segmentStart: n == 0, now: t)
+        }
+        return m.cover(now: t)
+    }
+    check(abs(cover(99) { _ in 0 } - 0.040) < 1e-9 && abs(cover(100) { _ in 0 } - 0.010) < 1e-9,
+          "the start until a second of packets has come, then what they say, 10 ms at least")
+    check(abs(cover(1000) { $0 % 100 == 50 ? 120 : ($0 % 2 == 0 ? 25 : 0) } - 0.025) < 1e-9, "one packet in a hundred 120 ms late costs the rest nothing: 25 ms")
+    check(abs(cover(1000) { $0 % 100 < 3 ? 60 : 0 } - 0.060) < 1e-9, "three in a hundred are covered: 60 ms")
+    check(abs(cover(2500) { $0 < 1000 && $0 % 10 == 1 ? 80 : 0 } - 0.010) < 1e-9, "and forgotten after 10 s")
+    check(abs(cover(1000) { $0 % 20 == 5 ? 190 : 0 } - 0.190) < 1e-9 && abs(cover(1000) { $0 % 100 == 5 ? 500 : 0 } - 0.010) < 1e-9,
+          "190 ms is covered; half a second never is: that sound is stale")
+}
+do {
+    // Rule 16, by hand: a stall of 3 s, its packets all at once, then the live ones.
+    var m = AudioPlayout(mode: .microphone)
+    _ = m.format(epoch: 1, framesPerPacket: 480, primingFrames: 240, cookie: Data([1]))
+    m.latency(output: 0, io: 0.003, refresh: 1.0 / 60, streamFPS: 60)
+    var decoded = 0, last = 0.0
+    for n in 0..<800 {
+        let content = 50 + Double(n) * 0.010
+        let arrival = (200..<500).contains(n) ? 55.0 + 0.0001 : content + 0.005
+        _ = m.played(sample: (arrival - 50) * 48_000, at: arrival, now: arrival)
+        let plan = m.packet(epoch: 1, seq: UInt32(n), stamp: content, segmentStart: n == 0, now: arrival)
+        if (200..<500).contains(n), plan.decode { decoded += 1; last = arrival - content }
+    }
+    let s = m.takeSecond(now: 58)
+    check(s.stale == 280 && decoded == 20 && last < 0.2001 + 1e-9, "a 3 s stall: \(s.stale) packets over 200 ms late dropped undecoded, the last 200 ms taken (\(decoded))")
+    check(abs(m.cover(now: 58) - 0.010) < 1e-9, "and what came with it leaves the cover as it was (\(ms(m.cover(now: 58))))")
+}
+for (label, away, link, jitter, io, ol, most) in [("at home", false, 0.004, 0.003, 0.0027, 0.0, 0.030), ("at home, a 20 ms IO buffer", false, 0.004, 0.003, 0.020, 0.002, 0.050),
+                                                 ("at home, a busy Wi-Fi", false, 0.004, 0.020, 0.0027, 0.0, 0.050), ("away", true, 0.060, 0.010, 0.0027, 0.0, 0.040),
+                                                 ("away, a jittery link", true, 0.050, 0.060, 0.0027, 0.0, 0.085)] {
+    var w = World()
+    w.mode = .microphone
+    w.label = "the microphone \(label)"
+    w.seconds = 40
+    w.videoFPS = 0
+    w.away = away
+    w.io = io
+    w.outputLatency = ol
+    w.transit = { t in link + jitter * abs(sin(t * 7.3) * sin(t * 41.1)) }
+    let r = simulate(w)
+    noViolations(r, w.label)
+    // What is heard, not what is wanted.
+    let delay = r.heard(35...40)
+    check(delay <= most, "\(w.label): \(ms(delay)) added at the end, \(ms(most)) at most")
+    let soon = r.heard(6...7)
+    check(away || soon <= most + 0.006, "\(w.label): \(ms(soon)) six seconds in")
+    let lost = r.concealedAfter(3)
+    check(lost <= 37 && r.jumps(after: 3) == 0, "\(w.label): under 1% concealed after 3 s (\(lost) of 3,700), no jump (\(r.jumps(after: 3)))")
+    check(r.packets.count > 3900, "\(w.label): every packet played (\(r.packets.count))")
+}
+do {
+    // Lone packets missing or late: each concealed, the sound going on without a gap; five in a row fade out and in.
+    var w = World()
+    w.mode = .microphone; w.label = "the microphone, packets missing"; w.seconds = 20; w.videoFPS = 0
+    w.transit = { _ in 0.004 }
+    w.skipped = [600, 900, 1200, 1201, 1202, 1203, 1204]
+    let r = simulate(w)
+    noViolations(r, w.label)
+    // A gap costs the missing packet and the one the decoder starts afresh on: 2 and 2, 3 at most, and 3 at the very end.
+    let gaps = r.tails.filter { $0.fadeOut && $0.scheduledAt < 19 }
+    check(gaps.count == 0 && r.totalConcealed == 10, "\(w.label): \(r.totalConcealed) concealed, \(gaps.count) faded real tails")
+    check(r.packet(602) != nil && r.packet(602)!.contiguous && r.packet(602)!.fadeIn && r.packet(601) == nil, "\(w.label): the second after the gap follows the run, blended")
+    check(r.packet(1206) != nil && !r.packet(1206)!.contiguous, "\(w.label): after five missing the next is placed by time")
+    var l = World()
+    l.mode = .microphone; l.label = "the microphone, one late packet a second"; l.seconds = 20; l.videoFPS = 0
+    l.transit = { t in t.truncatingRemainder(dividingBy: 1) < 0.0101 && t > 3 ? 0.045 : 0.004 }
+    let lr = simulate(l)
+    noViolations(lr, l.label)
+    check(lr.jumps(after: 3) == 0 && lr.tails.filter { $0.fadeOut && $0.scheduledAt < 19 && $0.scheduledAt > 3 }.isEmpty && lr.concealedAfter(3) > 10,
+          "\(l.label): \(lr.concealedAfter(3)) concealed, no gap, no jump")
+    check(lr.lateAfter(3) == 0 && lr.latest(5...18) < 0.090, "\(l.label): each still played, and its time taken back (\(ms(lr.heard(5...18))) added, \(ms(lr.latest(5...18))) at most)")
+    // The link gets worse for good: the filling becomes the delay it needs, and few packets are lost to it.
+    var g = World()
+    g.mode = .microphone; g.label = "the microphone, a link that gets worse"; g.seconds = 30; g.videoFPS = 0
+    g.transit = { t in 0.004 + (t > 10 ? 0.035 * abs(sin(t * 47.0)) : 0) }
+    let gr = simulate(g)
+    noViolations(gr, g.label)
+    check(gr.lateAfter(3) == 0 && gr.concealedAfter(9) <= 12 && gr.heard(20...29) < 0.070, "\(g.label): none dropped, \(gr.concealedAfter(9)) concealed, \(ms(gr.heard(20...29))) added in the end")
+    check(gr.concealedAfter(14) <= 32, "\(g.label): \(gr.concealedAfter(9)) concealed as it does, \(gr.concealedAfter(14)) of 1,600 from 4 s later on")
+}
+do {
+    // A 3 s stall: nothing older than 200 ms is heard, and the sound is back within half a second of its end.
+    var w = World()
+    w.mode = .microphone; w.label = "the microphone through a 3 s stall"; w.seconds = 24; w.io = 0.0027; w.outputLatency = 0; w.videoFPS = 0
+    w.transit = { t in t >= 8 && t < 11 ? 11 - t + 0.004 : 0.004 }
+    let r = simulate(w)
+    noViolations(r, w.label)
+    let old = r.packets.filter { $0.ear - ($0.stamp - wallBase) > 0.260 }
+    let back = r.packets.first { $0.scheduledAt >= 11 }?.ear ?? 99
+    check(old.isEmpty, "\(w.label): nothing heard more than 260 ms after it was said (\(old.count))")
+    check(back < 11.5, "\(w.label): back \(ms(back - 11)) after it ends")
+    let worst = r.seconds.filter { $0.t > 11.5 && $0.t < 24 }.map(\.s.delay).max() ?? 1, last = r.seconds.last { $0.t < 24 }?.s.delay ?? 1
+    check(worst < 0.030 && last < 0.030, "\(w.label): \(ms(worst)) of delay wanted after it at most, \(ms(last)) ten seconds on")
+    check(r.heard(11.5...13) < 0.035, "\(w.label): \(ms(r.heard(11.5...13))) heard in the seconds after it")
+}
+do {
+    // A takeover is a new epoch, its format first; a move's duplicates count nowhere.
+    var w = World()
+    w.mode = .microphone; w.label = "the microphone, a new epoch"; w.seconds = 12; w.videoFPS = 0
+    w.transit = { _ in 0.004 }
+    w.epochs = [6]
+    let r = simulate(w)
+    noViolations(r, w.label)
+    check(r.packets.contains { $0.epoch == 2 } && r.lateAfter(1) <= 10, "\(w.label): the new epoch plays (late after 1 s: \(r.lateAfter(1)))")
+    var d = World()
+    d.mode = .microphone; d.label = "the microphone through a move"; d.seconds = 10; d.videoFPS = 0
+    d.transit = { _ in 0.004 }
+    d.duplicate = (from: 300, to: 420, extra: 0.03)
+    let dr = simulate(d)
+    noViolations(dr, d.label)
+    check(dr.duplicatesSent > 100 && dr.dupChangedWindows == 0, "\(d.label): \(dr.duplicatesSent) duplicates, none counted")
+}
+
 // MARK: - 5,000 random runs
 
 let failuresBeforeRandom = failures
@@ -1137,6 +1329,7 @@ for k in 0..<total {
         return d
     }
     if rng.chance(0.3) { let lag = rng.range(0, 1.0); w.videoTransit = { t in base + lag + 0.01 * sin(t) } }
+
     if rng.chance(0.15) { w.hostSteps = [(at: rng.range(1, w.seconds), by: rng.range(-1.5, 1.5))]; events += 1 }
     if rng.chance(0.2) { w.pauses = [(at: rng.range(0.5, w.seconds), pause: rng.range(0.02, 1.0))]; events += 1 }
     if rng.chance(0.1) { w.epochs = [rng.range(0.5, w.seconds)]; events += 1 }
@@ -1166,6 +1359,61 @@ for k in 0..<total {
     }
 }
 check(failures == failuresBeforeRandom && runs > 0, "\(runs) random runs, \(steadyRuns) of them on a steady link, \(played) packets played: every invariant held")
+
+// MARK: - 1,000 random runs in the microphone's mode
+
+// A device's microphone on the Mac: no picture; one packet a message, some of them slow; packets the device
+// skipped (its 200 ms cap) or sent twice (a move); new recordings; the feed's output changing; the clocks drifting and stepping.
+let failuresBeforeMic = failures
+var micSteady = 0, micPlayed = 0
+var mrng = RNG(20261119)
+for k in 0..<(total >= 1000 ? 1000 : total / 5) {
+    var w = World()
+    w.mode = .microphone
+    w.videoFPS = 0
+    w.label = "microphone random \(k)"
+    w.seconds = mrng.range(4, 12)
+    w.outputLatency = mrng.range(0.002, 0.03)
+    w.io = mrng.range(0.002, 0.020)
+    w.away = mrng.chance(0.3)
+    w.hostDrift = mrng.range(-200e-6, 200e-6)
+    w.outDrift = mrng.range(-200e-6, 200e-6)
+    w.readingJitter = mrng.chance(0.3) ? mrng.range(0, 0.0005) : 0
+    w.engineStart = mrng.chance(0.3) ? mrng.range(0, 0.2) : 0
+    w.rtt = mrng.chance(0.2) ? nil : mrng.range(0.001, 0.2)
+    let base = w.away ? mrng.range(0.02, 0.2) : mrng.range(0.001, 0.02)
+    let jitter = mrng.range(0, w.away ? 0.05 : 0.01)
+    let phase = mrng.range(0, 100)
+    var events = 0, stallAt = -1.0, stallFor = 0.0
+    if mrng.chance(0.15) { stallAt = mrng.range(1, w.seconds); stallFor = mrng.range(0.05, 2.0); events += 1 }
+    w.transit = { t in
+        var d = base + jitter * abs(sin(t * 3.1 + phase) * sin(t * 67.0))
+        if stallAt >= 0, t >= stallAt, t < stallAt + stallFor { d += stallAt + stallFor - t }
+        return d
+    }
+    if mrng.chance(0.15) { w.hostSteps = [(at: mrng.range(1, w.seconds), by: mrng.range(-1.5, 1.5))]; events += 1 }
+    if mrng.chance(0.2) { w.pauses = [(at: mrng.range(0.5, w.seconds), pause: mrng.range(0.1, 2.0))]; events += 1 }
+    if mrng.chance(0.15) { w.epochs = [mrng.range(0.5, w.seconds)]; events += 1 }
+    if mrng.chance(0.2) { let s = mrng.int(20, 600); w.skipped = Set(s..<(s + mrng.int(1, 20))); events += 1 }
+    if mrng.chance(0.2) { let s = mrng.int(20, 500); w.duplicate = (from: s, to: s + mrng.int(9, 60), extra: mrng.range(0, 0.2)); events += 1 }
+    if mrng.chance(0.1) { w.routes = [(at: mrng.range(0.5, w.seconds), outputLatency: mrng.range(0.002, 0.05))]; events += 1 }
+    // (An IO buffer that changes without a reset is the sound's scenario alone: the feed's comes with its
+    // configuration change, which resets the timeline as a route does.)
+    if mrng.chance(0.1) { _ = mrng.range(0.5, w.seconds); _ = mrng.range(0.002, 0.020) }
+    let r = simulate(w, seed: mrng.next())
+    micPlayed += r.packets.count
+    if !r.violations.isEmpty {
+        check(false, "\(w.label): \(r.violations.prefix(3).joined(separator: "; "))")
+        if failures > failuresBeforeMic + 30 { break }
+        continue
+    }
+    if events == 0, jitter < (w.away ? 0.045 : 0.009) {
+        micSteady += 1
+        let lost = r.concealedAfter(2) + r.lateAfter(2)
+        if Double(lost) > (w.seconds - 1) * 2 { check(false, "\(w.label): a steady link lost \(lost) packets after 2 s") }
+    }
+}
+check(failures == failuresBeforeMic && micPlayed > 0, "the microphone's random runs, \(micSteady) on a steady link, \(micPlayed) packets played: every invariant held")
 
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

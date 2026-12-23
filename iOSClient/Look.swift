@@ -8,7 +8,7 @@ import UIKit
 @Observable final class Look {
     static let shared = Look()
 
-    static let ownKey = "Sill.themeOwn", timeKey = "Sill.seaTime", windowColourKey = "Sill.windowColour", clicksKey = "Sill.keyClicks"
+    static let ownKey = "Sill.themeOwn", timeKey = "Sill.seaTime", windowColourKey = "Sill.windowColour", clicksKey = "Sill.keyClicks", fillKey = "Sill.fillScreen"
     static let ownStandard: UInt32 = 0x2E7D6B
 
     var theme: SeaTheme { didSet { keep(theme.rawValue, SeaTheme.key); make() } }
@@ -21,10 +21,14 @@ import UIKit
     var glass: GlassChoice { didSet { keep(glass.rawValue, GlassChoice.key) } }
     /// The controls over a stream take the shown window's colours.
     var windowColour: Bool { didSet { keep(windowColour, Self.windowColourKey) } }
+    /// …unless the theme is black, where they would be the only colour.
+    var takesWindowColour: Bool { windowColour && theme != .black }
     var finish: KeyFinish { didSet { keep(finish.rawValue, KeyFinish.key); make() } }
     var backlight: Backlight { didSet { keep(backlight.rawValue, Backlight.key) } }
     var feel: KeyFeel { didSet { keep(feel.rawValue, KeyFeel.key) } }
     var clicks: Bool { didSet { keep(clicks, Self.clicksKey) } }
+    /// Half-folded, the Mac's picture goes to the edges; off, it keeps a margin and clears the screen's round corners.
+    var fillScreen: Bool { didSet { keep(fillScreen, Self.fillKey) } }
 
     private(set) var tones: Tones
     private(set) var scenery: Scenery
@@ -44,6 +48,7 @@ import UIKit
         backlight = d.string(forKey: Backlight.key).flatMap(Backlight.init) ?? .off
         feel = KeyFeel.stored(d.string(forKey: KeyFeel.key), old: d.object(forKey: LaptopDeckSettings.hapticsKey) as? Bool)
         clicks = d.bool(forKey: Self.clicksKey)
+        fillScreen = d.object(forKey: Self.fillKey) == nil ? true : d.bool(forKey: Self.fillKey)
         (tones, scenery, deck) = made
         // The sea keeps to the clock: looked at again whenever the app comes back.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.make() }
@@ -65,12 +70,12 @@ import UIKit
 
     /// Whether anything differs from a new install's look.
     var changed: Bool {
-        theme != .standard || accent != nil || time != nil || glass != .frosted || !windowColour || finish != .theme || backlight != .off || feel != .light || clicks
+        theme != .standard || accent != nil || time != nil || glass != .frosted || !windowColour || finish != .theme || backlight != .off || feel != .light || clicks || !fillScreen
     }
 
     func reset() {
         (theme, own, accent, time, glass, windowColour) = (.standard, Self.ownStandard, nil, nil, .frosted, true)
-        (finish, backlight, feel, clicks) = (.theme, .off, .light, false)
+        (finish, backlight, feel, clicks, fillScreen) = (.theme, .off, .light, false, true)
     }
 
     private func make() {

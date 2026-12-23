@@ -387,6 +387,13 @@ private struct StreamingPane: View {
                          more: "You hear all of the streamed window’s app, or every app for the Desktop. Nothing is recorded.",
                          "Your iPhone or iPad can turn this on or off from Ship’s settings there, and mute it for itself alone.")
             }
+            // A device's microphone as Ship Microphone (docs/iphone-mic-camera-plan.md): the switch, and while it is on,
+            // what Ship Microphone needs and the button that does it.
+            MicrophoneSection(on: $settings.config.deviceMicrophone, state: snapshot.microphoneSetup ?? .unavailable,
+                              busy: model.microphoneInstaller.busy, failure: model.microphoneInstaller.failure,
+                              mayEcho: DarkenPolicy.Speakers.callWarns(model.permissions.systemAudio)) { action in
+                model.microphoneInstaller.run(action)
+            }
             Section {
                 Toggle("Stream from a virtual display", isOn: $settings.config.virtualDisplay)
                 if let trouble = displayTrouble(snapshot) {

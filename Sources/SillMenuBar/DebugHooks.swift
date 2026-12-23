@@ -348,6 +348,7 @@ enum DebugHooks {
             if let wait = Int(value).flatMap(HostConfig.DarkenWait.init(rawValue:)) { config.darkenWait = wait } else { print("SillSetAfter: darkenWait=5 or 30") }
         case "virtualDesktopApps": config.virtualDesktopApps = flag
         case "shareFiles": config.shareFiles = flag
+        case "deviceMicrophone": config.deviceMicrophone = flag
         case "virtualDesktopWait":
             if let wait = Int(value).flatMap(HostConfig.VirtualDesktopWait.init(rawValue:)) { config.virtualDesktopWait = wait } else { print("SillSetAfter: virtualDesktopWait=5 or 30") }
         case "showPairingWindowToScreenSharing": pairingSharing = flag
@@ -459,6 +460,18 @@ enum DebugHooks {
         ]
         for (name, on, folder, access) in filesSamples {
             shot(form { FilesSection(shareFiles: .constant(on), folderPath: .constant(folder), removableVolumes: access) }, "pane-files-\(name)")
+        }
+        // Ship Microphone: its section off, and on in each state, one installing and one failed; its row in Privacy.
+        var micSamples: [(String, Bool, MicrophoneSetup.State, MicrophoneSetup.Action?, String?)] = [("off", false, .missing, nil, nil),
+                                                                                                    ("off-installed", false, .setUp, nil, nil)]
+        for state in MicrophoneSetup.State.allCases { micSamples.append((state.rawValue, true, state, nil, nil)) }
+        micSamples.append(("installing", true, .missing, .install, nil))
+        micSamples.append(("failed", true, .missing, nil, MicrophoneSetup.Copy.failed(.install, detail: "The copy’s signature didn’t check out.")))
+        for (name, on, state, busy, failure) in micSamples {
+            shot(form { MicrophoneSection(on: .constant(on), state: state, busy: busy, failure: failure) }, "pane-microphone-\(name)")
+        }
+        for state in MicrophoneSetup.State.allCases where state != .unavailable {
+            shot(form { MicrophoneRow(state: state) {} }, "pane-permissions-microphone-\(state.rawValue)")
         }
         for sample in pairingSamples() {
             shot(PairDeviceView(offer: sample.offer, status: sample.status, remoteAccess: sample.remoteAccess,
@@ -820,6 +833,13 @@ enum DebugHooks {
         recording.devices = [recordingIPad]
         var recordingTwo = two
         recordingTwo.devices = [recordingIPad, iphone]
+        // A device's microphone that Ship Microphone hears (docs/microphone-plan.md §8): the subtitle names it and
+        // its row says "Microphone"; of two devices, the one whose it is.
+        var micIPhone = iphone
+        micIPhone.microphone = true
+        var microphoneTwo = two
+        microphoneTwo.devices = [ipad, micIPhone]
+        microphoneTwo.microphoneSetup = .setUp
         return [
             Sample(name: "idle", snapshot: idle),
             Sample(name: "registering", snapshot: registering),
@@ -843,6 +863,7 @@ enum DebugHooks {
             Sample(name: "virtual-desktop", snapshot: virtualDesktop),
             Sample(name: "recording", snapshot: recording),
             Sample(name: "recording-two", snapshot: recordingTwo),
+            Sample(name: "microphone", snapshot: microphoneTwo),
         ]
     }
 }

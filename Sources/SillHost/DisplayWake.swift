@@ -144,6 +144,7 @@ struct DisplayWake {
         case .message(let kind, let input):
             switch kind {
             case .launchApp: return .launch
+            case .workspaceCommand: return .gesture      // it moves the Mac's windows about, as a three-finger swipe does
             case .input:
                 guard let input else { return nil }      // it does not decode: it acts on nothing
                 if case .pointer(.move, _, _) = input, let changed = streamChangedAt, now >= changed,
@@ -161,7 +162,8 @@ struct DisplayWake {
             case .pressMenuItem: return .menuItem
             case .gesture: return .gesture
             case .nextDisplay: return .nextDisplay
-            default: return nil                          // a pick (6), the viewport (9), settings (17), …
+            default: return nil                          // a pick (6), the viewport (9), settings (17), a device's
+                                                         // microphone (48: its sound comes by itself), …
             }
         }
     }

@@ -205,6 +205,16 @@ JSON
 fi
 cp "$icon_out"/compiled/* "$stage/Contents/Resources/" 2>/dev/null || true
 
+# Ship Microphone (docs/iphone-mic-camera-plan.md): the Audio Server Plug-in, C, built for both architectures whatever
+# SILL_UNIVERSAL says (coreaudiod's driver service runs the Mac's own), into Contents/Library/Audio, where Ship's
+# Settings installs it from with macOS's own password prompt. It keeps a version of its own (its Info.plist), raised
+# only when its code changes, so a new Ship never asks for the password for nothing. Signed below, before the app.
+driver="$stage/Contents/Library/Audio/Ship Microphone.driver"
+mkdir -p "$driver/Contents/MacOS"
+cp Sources/SillMicrophone/Info.plist "$driver/Contents/Info.plist"
+xcrun --sdk macosx clang -std=c11 -O2 -Wall -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 -bundle \
+    -framework CoreFoundation -o "$driver/Contents/MacOS/Ship Microphone" Sources/SillMicrophone/SillMicrophone.c
+
 if [ -z "$identity" ]; then
     identity="-"
     echo "warning: no Apple Development identity in the keychain; signing ad hoc. Screen Recording and" >&2
@@ -329,6 +339,7 @@ if [ "$release" = 1 ]; then
         # ._embedded.provisionprofile with the download's quarantine record); a file cat writes gets
         # none of them (measured 2026-09-27).
         cat "$profile" > "$stage/Contents/embedded.provisionprofile"
+        codesign --force --options runtime --timestamp --sign "$identity" "$driver"
         codesign --force --options runtime --timestamp --entitlements "$ents" --sign "$identity" "$stage"
         # After signing: the certificate that signed it must be one the profile lists. A profile
         # names the certificates it covers, so a renewed Developer ID certificate needs the profile
@@ -355,15 +366,18 @@ if [ "$release" = 1 ]; then
         fi
         keychain_note="data-protection keychain (access group $group)"
     else
+        codesign --force --options runtime --timestamp --sign "$identity" "$driver"
         codesign --force --options runtime --timestamp --sign "$identity" "$stage"
         keychain_note="login keychain (no provisioning profile at '$profile'; to harden the identity keychain, mint one — docs/release-checklist.md)"
     fi
 else
     # get-task-allow lets lldb and Xcode's Attach to Process attach to the hardened app.
+    codesign --force --options runtime --timestamp=none --sign "$identity" "$driver"
     codesign --force --options runtime --timestamp=none --entitlements Packaging/SillDebug.entitlements --sign "$identity" "$stage"
     keychain_note="login keychain (a development build has no keychain-access-groups entitlement)"
 fi
-codesign --verify --strict "$stage"
+codesign --verify --strict "$driver"
+codesign --verify --strict --deep "$stage"
 # Who signed it, read from the signature: the leaf certificate's name, empty for ad hoc.
 signer="$(codesign -dv --verbose=2 "$stage" 2>&1 | sed -n 's/^Authority=//p' || true)"
 signer="${signer%%$'\n'*}"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Adds Swift files to the iOS app's Xcode project: the four entries a new file in iOSClient/ needs (build file,
-file reference, group, sources phase), in the project's own style. A file already there is left alone.
+"""Adds files to the iOS app's Xcode project: the four entries a new Swift or Objective-C file in iOSClient/ needs (build
+file, file reference, group, sources phase), or the two of a header (reference, group), in the project's own style. A
+file already there is left alone.
 
     Scripts/add-ios-file.py NewView.swift [Another.swift …]
 """
@@ -24,11 +25,13 @@ for name in sys.argv[1:]:
         global text
         assert text.count(anchor) == 1, anchor
         text = text.replace(anchor, anchor + line)
-    after("/* Begin PBXBuildFile section */\n", f"\t\t{build} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = {ref} /* {name} */; }};\n")
-    after("/* Begin PBXFileReference section */\n", f"\t\t{ref} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quoted}; sourceTree = \"<group>\"; }};\n")
+    kind = {".swift": "sourcecode.swift", ".m": "sourcecode.c.objc", ".h": "sourcecode.c.h"}[os.path.splitext(name)[1]]
+    compiled = not name.endswith(".h")
+    if compiled: after("/* Begin PBXBuildFile section */\n", f"\t\t{build} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = {ref} /* {name} */; }};\n")
+    after("/* Begin PBXFileReference section */\n", f"\t\t{ref} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = {kind}; path = {quoted}; sourceTree = \"<group>\"; }};\n")
     app = re.search(r"\t*A1000001000000000000F001 /\* SillApp\.swift \*/,\n", text).group(0)
     after(app, f"\t\t\t\t{ref} /* {name} */,\n")
     src = re.search(r"\t*A1000001000000000000A001 /\* SillApp\.swift in Sources \*/,\n", text).group(0)
-    after(src, f"\t\t\t\t{build} /* {name} in Sources */,\n")
+    if compiled: after(src, f"\t\t\t\t{build} /* {name} in Sources */,\n")
     print(f"{name}: added")
 open(path, "w").write(text)

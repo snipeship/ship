@@ -19,7 +19,7 @@ struct LookControls: View {
             themes
             accents
             glass
-            if hasDeck { keyboard }
+            if hasDeck { laptopScreen; keyboard }
             if AppIconPicker.offered { HomeGroup(title: "App icon") { AppIconPicker() }.id(Self.iconsID) }
             if look.changed {
                 HomeGroup {
@@ -128,6 +128,21 @@ struct LookControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Color from your windows").font(.body)
                     Text("The controls glow with what’s on your Mac").font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+            .tint(Palette.on)
+            .modifier(HomeRow())
+        }
+    }
+
+    // MARK: The laptop's screen
+
+    private var laptopScreen: some View {
+        HomeGroup(title: "Laptop screen") {
+            Toggle(isOn: $look.fillScreen) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Fill the screen").font(.body)
+                    Text("Off leaves a black margin, clear of the rounded corners").font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
             .tint(Palette.on)

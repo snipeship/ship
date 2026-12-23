@@ -177,7 +177,7 @@ enum SeaTime: String, CaseIterable {
 // MARK: - The themes
 
 enum SeaTheme: String, CaseIterable, Identifiable {
-    case openSea, midnight, northernLights, redSky, lagoon, fog, violetHour, lighthouse, own
+    case openSea, black, midnight, northernLights, redSky, lagoon, fog, violetHour, lighthouse, own
 
     static let standard = SeaTheme.openSea
     static let key = "Sill.theme"
@@ -189,6 +189,7 @@ enum SeaTheme: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .openSea: return "Open Sea"
+        case .black: return "Black"
         case .midnight: return "Midnight"
         case .northernLights: return "Northern Lights"
         case .redSky: return "Red Sky"
@@ -204,6 +205,7 @@ enum SeaTheme: String, CaseIterable, Identifiable {
     var line: String {
         switch self {
         case .openSea: return "The sea at the hour it is where you are."
+        case .black: return "Nothing but black, down to the keyboard. Your Mac is the only light."
         case .midnight: return "Black water under a full moon. Pure black, so an OLED screen rests."
         case .northernLights: return "Green and violet curtains over a still sea."
         case .redSky: return "Sailors’ delight, with a brass porthole."
@@ -219,6 +221,7 @@ enum SeaTheme: String, CaseIterable, Identifiable {
     func water(own: UInt32) -> Water? {
         switch self {
         case .openSea: return nil
+        case .black: return Water(hue: 0, chroma: 0, depth: 0, accent: 0xF0F0F2)
         case .midnight: return Water(hue: 250, chroma: 0.4, depth: 0.42, accent: 0xB9DCF5)
         case .northernLights: return Water(hue: 182, chroma: 0.95, depth: 0.94, accent: 0x7EF0BE)
         case .redSky: return Water(hue: 16, chroma: 1.15, depth: 0.96, accent: 0xFFB78F)
@@ -235,12 +238,14 @@ enum SeaTheme: String, CaseIterable, Identifiable {
     func tones(own: UInt32) -> Tones {
         var t = water(own: own).map(Tones.openSea.water) ?? .openSea
         if self == .midnight { t.deep = 0; t.bar = 0; t.groundLow = 0 }
+        if self == .black { t.panel = 0x0B0B0C }        // what opens over the black still has an edge
         return t
     }
 
     func scenery(own: UInt32, time: SeaTime) -> Scenery {
         switch self {
         case .openSea: return .openSea(time)
+        case .black: return Scenery(skyTop: 0x000000, skyLow: 0x000000, sun: 0xF0F0F2, waterTop: 0x0A0A0B, waterDeep: 0x000000, glint: 0x9A9A9E, light: .none, stars: 0.6, rim: .black)
         case .midnight: return Scenery(skyTop: 0x000000, skyLow: 0x142233, sun: 0xEDF4F8, waterTop: 0x0E1B29, waterDeep: 0x000000, glint: 0xC3DAE9, light: .moon, stars: 1, rim: .black)
         case .northernLights: return Scenery(skyTop: 0x030E18, skyLow: 0x14454C, sun: 0xE9FFF6, waterTop: 0x12414A, waterDeep: 0x020B11, glint: 0x9DF3CE, light: .none, sight: .aurora, stars: 0.8)
         case .redSky: return Scenery(skyTop: 0x4B1128, skyLow: 0xFF8D50, sun: 0xFFE1AE, waterTop: 0x97333D, waterDeep: 0x24070F, glint: 0xFFC48F, rim: .brass)
@@ -364,7 +369,15 @@ struct DeckTones: Hashable {
                           litTop: Tone(l: 0.54, c: min(a.c * 1.2, 0.12), h: a.h).hex, litFoot: Tone(l: 0.46, c: min(a.c * 1.1, 0.1), h: a.h).hex,
                           lockTop: t.accent, lockFoot: Tone(l: a.l - 0.1, c: min(a.c * 1.1, 0.14), h: a.h).hex, lockInk: 0x04141D)
         (d.sideTop, d.sideFoot) = (d.capTop, d.capFoot)
+        // In a theme with no light in its water the metal is black too, Space Black's as well: grey round the keys was
+        // the one thing on screen that was not.
+        let unlit = deep == 0
         switch finish {
+        case .theme where unlit, .black where unlit:
+            (d.plateTop, d.plateLow, d.well, d.padTop, d.padLow) = (0x0C0C0D, 0x050506, 0x000000, 0x0A0A0B, 0x0F0F10)
+            (d.capTop, d.capFoot) = ((0x161618, 0x1E1E21), (0x0E0E10, 0x141416))
+            (d.sideTop, d.sideFoot) = (d.capTop, d.capFoot)
+            d.ink = 0xF4F6F8
         case .theme: break
         case .black:
             (d.plateTop, d.plateLow, d.well, d.padTop, d.padLow) = (0x313338, 0x1B1C1F, 0x050506, 0x232428, 0x2A2B30)

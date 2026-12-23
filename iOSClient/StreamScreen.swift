@@ -2030,6 +2030,7 @@ struct StreamScreen: View {
             .overlay { PictureCover(client: client, shape: streamShape(hidden)) }
             // A recording's count and light (#284), over the cover too: it records what the Mac sends.
             .overlay { OverPicture(videoSize: client.videoSize) { RecordingLight(client: client, linkLineShown: streamLine != nil) } }
+            .overlay { OverPicture(videoSize: client.videoSize) { MicrophoneLight(client: client) } }
             .overlay(alignment: .top) { LinkLineView(text: streamLine, lines: streamLineLines) }
             // Full screen: the picture as one element for VoiceOver, Switch Control and Voice Control.
             .overlay { HiddenPictureElement(hidden: hidden, mac: client.macName.isEmpty ? "The Mac" : client.macName,
@@ -3249,6 +3250,13 @@ struct AppDrawer: View {
                 searchField
                 ScrollView {
                     VStack(spacing: 6) {
+                        if let list = client.workspaces, !client.lockView {
+                            let found = list.found(search, windows: client.windows)
+                            if !found.isEmpty {
+                                header("Workspaces")
+                                WorkspaceTiles(client: client, list: list, found: found) { withAnimation(Self.motion) { drawerOpen = false } }
+                            }
+                        }
                         if !openApps.isEmpty {
                             header("Open now")
                             ForEach(openApps) { app in
@@ -3345,14 +3353,14 @@ struct AppDrawer: View {
                 .font(.system(size: 18))
                 .foregroundStyle(Palette.muted)
             TextField("", text: $search,
-                      prompt: Text("Search apps on \(client.macName)").foregroundColor(Palette.muted))
+                      prompt: Text("Search \(client.workspaces == nil ? "apps" : "apps and workspaces") on \(client.macName)").foregroundColor(Palette.muted))
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.text)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
-                .accessibilityLabel("Search apps on this Mac")
+                .accessibilityLabel(client.workspaces == nil ? "Search apps on this Mac" : "Search apps and workspaces on this Mac")
                 .focused($searchFocused)
         }
         .frame(height: 48)

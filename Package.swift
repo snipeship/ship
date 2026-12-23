@@ -25,7 +25,9 @@ let package = Package(
         // and the menu bar app; they reach it through `package` access. The folder keeps its old
         // name (Sources/SillHost) so the paths in the docs and the VirtualDisplayProbe symlink to
         // ../SillHost/VirtualDisplay.swift stay valid.
-        .target(name: "SillHostCore", dependencies: ["StreamProtocol", "SillAudio"], path: "Sources/SillHost"),
+        .target(name: "SillHostCore", dependencies: ["StreamProtocol", "SillAudio", "SillFeed"], path: "Sources/SillHost"),
+        // A device's microphone into Ship Microphone's hidden feed, on the audio device's own thread: C (Tests/checks/mic-feed).
+        .target(name: "SillFeed", linkerSettings: [.linkedFramework("CoreAudio")]),
         // The command-line host: flags, the run loop, the Terminal permission hint.
         .executableTarget(name: "SillHostCLI", dependencies: ["SillHostCore", "StreamProtocol"]),
         // The menu bar app: status item, Settings and Log windows (AppKit lifecycle, SwiftUI panes).

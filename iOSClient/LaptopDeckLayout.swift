@@ -102,6 +102,7 @@ struct LaptopDeckLayout: Equatable {
     /// The trackpad under the keyboard is this many keys wide, a MacBook's from about the left command to the right.
     static let padUnits: CGFloat = 8
     static let buttonSize: CGFloat = 44
+    static let buttonGap: CGFloat = 8
 
     let size: CGSize
     let mode: Mode
@@ -120,6 +121,9 @@ struct LaptopDeckLayout: Equatable {
     /// of keys has both at its ends.
     let systemKeyboardButton: CGRect?
     let trackpadSizeButton: CGRect?
+    /// Mute, beside the system keyboard's button: shown only while the Mac hears this device's microphone, so its place is
+    /// kept clear and no other button moves when a call begins.
+    let microphoneButton: CGRect?
 
     /// `rowPitch`: nil for the deck's own choice from its height. The harness draws others beside it.
     init(size: CGSize, mode: Mode, scale: CGFloat = 3, rowPitch chosen: CGFloat? = nil) {
@@ -190,11 +194,13 @@ struct LaptopDeckLayout: Equatable {
             let y = snap(pad.midY - s / 2)
             systemKeyboardButton = CGRect(x: snap((Self.side + pad.minX) / 2 - s / 2), y: y, width: s, height: s)
             trackpadSizeButton = CGRect(x: snap((size.width - Self.side + pad.maxX) / 2 - s / 2), y: y, width: s, height: s)
+            microphoneButton = CGRect(x: snap((Self.side + pad.minX) / 2 - s / 2 - Self.buttonGap - s), y: y, width: s, height: s)
         } else {
             trackpad = CGRect(x: well.minX, y: padTop, width: well.width, height: padHeight)
             trackpadRadius = Self.wellRadius + 9
             systemKeyboardButton = nil
             trackpadSizeButton = nil
+            microphoneButton = nil
         }
     }
 

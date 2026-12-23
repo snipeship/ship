@@ -9,6 +9,10 @@ at one), and a device can stay on an old version (automatic updates off, an iOS 
 dropped). So every later host keeps serving devices from the first public build on, and every later
 device keeps working with Macs from the first public build on, or each says why
 (docs/update-notice-plan.md):
+- A device's microphone (kind 48, Microphone.swift), once a public build carries it, a beta or not: its three types,
+  `MicrophoneFormat`'s fields, the list's `microphone` and kind 16's `microphone` with its states. It goes only to a host
+  whose list says 1 or more. A host takes 1 to 255 packets a message (a device sends one); `refused` is read, and no
+  host says it since 2026-12-22.
 - Kept as they are: the home door as Sill.app 1.0 ships it, TLS with pairing at home
   (docs/home-pairing-plan.md, branch `home-pairing`; it ships before 1.0, Noah 2026-09-25), not
   the plain-TCP `_sill._tcp` door, which only development builds and the CLI without `--pairing`
@@ -93,7 +97,9 @@ device keeps working with Macs from the first public build on, or each says why
   `seen` counts every input message the host read on that connection, kinds 8 and 45 (SessionLink's
   `inputsOnSession` counts the same on the device); kind 50 (Viewport.swift's CursorKind,
   `standard`; 46 when it was written, now the camera's) goes just before the kind 14 it describes,
-  and a device that gets none takes the cursor as standard.
+  and a device that gets none takes the cursor as standard; the Mac's workspaces (Workspaces.swift): kind 51
+  only to a device whose hello says `workspaces` 1 or more, kind 52 only to a host that sent one, its
+  `action` a string (`bring`, `send`), any other ignored.
 - Pairing as 1.0 does it (docs/home-pairing-plan.md §3): the Bonjour TXT keys `r` (the recognition
   tag) and `p` ("1" pairing required, "0" open, no `p` a plain door, any other value read as "1");
   a `sill-pair/1` connection is exactly one kind 19, with no hello (the device gate judges sessions

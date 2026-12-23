@@ -104,7 +104,7 @@ eq(W.userActiveVariable, "SILL_TEST_USER_ACTIVE", "the TEST ONLY variable's name
 
 /// The kinds that are a person at the device, written out: the rule's table must be exactly this.
 let personKinds: [UInt8: W.Activity] = [7: .launch, 8: .input, 15: .windowButton, 25: .menuItem, 28: .gesture, 45: .input,
-                                        47: .nextDisplay]   // only the Desktop button sends 47 (docs/virtual-desktop-plan.md §1)
+                                        47: .nextDisplay, 52: .gesture]   // only the Desktop button sends 47 (docs/virtual-desktop-plan.md §1), only a tap 52
 var kinds = 0
 let fresh = W(testHost: false)
 for raw in 0...255 {
@@ -113,12 +113,13 @@ for raw in 0...255 {
     eq(fresh.activity(msg(kind, kind == .input || kind == .pen ? tap : nil), at: 100), personKinds[UInt8(raw)], "kind \(raw) (\(kind))")
 }
 // A kind added to the wire fails this until it is decided here (and in the rule).
-eq(kinds, 38, "every kind there is decided (a new kind: say here whether it is a person at the device)")
+eq(kinds, 41, "every kind there is decided (a new kind: say here whether it is a person at the device)")
 for (raw, what) in [(6, "a pick, the device's own Desktop request among them"), (9, "the viewport"), (17, "a settings change"),
                     (21, "show your pairing code"), (27, "a menu fetched"), (32, "the clipboard"),
                     (43, "the Mac's sound, which only a host sends"), (44, "a keyframe request"),
-                    (50, "the cursor's kind, which only a host sends"),
-                    (34, "a part of a file"), (49, "a file transfer's message (its offer is judged where FileHub reports it)")] as [(UInt8, String)] {
+                    (50, "the cursor's kind, which only a host sends"), (51, "the workspaces, which only a host sends"),
+                    (34, "a part of a file"), (49, "a file transfer's message (its offer is judged where FileHub reports it)"),
+                    (48, "the device's microphone, whose sound comes by itself")] as [(UInt8, String)] {
     let kind = Kind(rawValue: raw)!
     eq(fresh.activity(msg(kind), at: 100), nil, "never kind \(raw), \(what)")
     eq(fresh.activity(msg(kind, tap), at: 100), nil, "never kind \(raw), whatever input rides with it")
@@ -670,7 +671,7 @@ func isPerson(_ event: W.Event, now: TimeInterval, lastChange: TimeInterval?) ->
     case .connect, .wakingPress, .files: return true
     case .message(let kind, let input):
         switch kind.rawValue {
-        case 7, 15, 25, 28, 47: return true
+        case 7, 15, 25, 28, 47, 52: return true
         case 45: return input != nil                // an Apple Pencil with a place; never its leave
         case 8:
             guard let input else { return false }
@@ -680,7 +681,7 @@ func isPerson(_ event: W.Event, now: TimeInterval, lastChange: TimeInterval?) ->
         }
     }
 }
-let otherKinds: [Kind] = (0...255).compactMap { Kind(rawValue: UInt8($0)) }.filter { ![7, 8, 15, 25, 28, 45, 47].contains($0.rawValue) }
+let otherKinds: [Kind] = (0...255).compactMap { Kind(rawValue: UInt8($0)) }.filter { ![7, 8, 15, 25, 28, 45, 47, 52].contains($0.rawValue) }
 var steps = 0, declared = 0, counted = 0, heldOff = 0, clockBacks = 0, streamed = 0, own = 0, ownMoves = 0, changes = 0, wakingPresses = 0
 for session in 0..<20_000 {
     let testHost = rng.below(4) == 0

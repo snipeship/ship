@@ -115,6 +115,11 @@ public enum StreamMessageKind: UInt8 {
     // overview, §1.1).
     case cursorKind = 50     // host → client: JSON CursorKind — whether the cursor of the kind 14 that follows it is one
                              // of macOS's standard ones or an app's own (a brush outline). Older devices skip it
+    // The workspaces of the window manager on the Mac (Workspaces.swift, 2026-12-22). Older peers skip both.
+    case workspaces = 51     // host → device: JSON WorkspaceList, on connecting and at each change, and the answer to a 52
+                             // that could not be done (`note`). Only to a device whose hello says `workspaces` 1 or more
+    case workspaceCommand = 52 // device → host: JSON WorkspaceCommand — a workspace brought to this device's screen, or sent
+                             // off it. Only to a host that sent a 51; refused while the Mac is locked. A person (DisplayWake)
     // The numbers held for work being built (2026-11-18), so that no two branches take one. None is a case
     // here yet: this build maps each to `.unknown` and skips it, and each joins the compatibility floor once
     // a public build carries it. A number becomes a case only in the work named for it, which takes its line
@@ -123,12 +128,19 @@ public enum StreamMessageKind: UInt8 {
     //                     (`editableFocus`): for #158 and #66 to settle
     //   46        the camera (#193): types 1 and 2 device → host (`CameraFormat`, `CameraFrame`), type 3
     //             host → device (`CameraDemand`)
-    //   48        the microphone (#191, redone): device → host, type 1 its format and type 2 its packets (kind
-    //             43's `AudioFormat` and `AudioPackets`), type 3 its end
-    //   51–59     free
+    //   53–59     free
     //   60, 61    pull request #195's relay (`relayInvite`, `relayJoin`)
     //   62–249    free
     //   250–254   never a kind: kept for the checks' mutants to renumber kinds onto (docs/audio-plan.md §3.1)
+    // The device's microphone as a microphone on the Mac (Microphone.swift, docs/microphone-plan.md; #191's
+    // feature, redone, on the number the 2026-11-18 overview holds for it). Older hosts map it to `.unknown`
+    // and skip it.
+    case microphone = 48     // device → host: MicrophoneMessage. Type 1 (JSON MicrophoneFormat: the offer, its
+                             // claim and pause, an epoch's format: kind 43's AudioFormat keys), type 2 (binary
+                             // AudioPackets, kind 43's layout: ten AAC-ELD packets, the header's timestamp the
+                             // capture time), type 3 (the single byte 3: Share Microphone off). Only to a host
+                             // whose window list says `microphone` 1 or more, packets only while kind 16's
+                             // `microphone` says `inUse`. Never a person (DisplayWake)
     // Files and photos (Files.swift, docs/files-plan.md), after 48, which the allocation of 2026-11-18 gives
     // the microphone (45 the pen, 46 the camera, 50 #175's cursor kind). Older readers map it to `.unknown`
     // and skip it.

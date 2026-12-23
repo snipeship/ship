@@ -100,7 +100,10 @@ final class PrivacyScreen {
     /// spell of dark.
     private var silencesSpeakers: Bool
     private let speakers: SpeakerSeam?
-    private var speakersSilent = false
+    private var speakersSilent = DarkenPolicy.Speakers.Silence.none
+    /// An app here hears a device's microphone, and a device plays this Mac's sound (the coordinator's `call`).
+    private var micHeard = false
+    private var phonePlays = false
     private var noAudioAccessSaid = false
     /// Sill.app's watch on display changes while darkening is on (nil on every other host, whose displays a test host
     /// fixes with SILL_TEST_PRIVACY_DISPLAYS, so macOS's own changes reach no test host's rule).
@@ -226,16 +229,26 @@ final class PrivacyScreen {
     private func followSpeakers() {
         guard let speakers else { return }
         let wanted = silencesSpeakers && state.up
-        let access: DarkenPolicy.Speakers.Access = wanted && !speakersSilent ? (real ? AudioCaptureAccess.read() : .allowed) : .allowed
-        let silent = speakersSilent ? wanted : DarkenPolicy.Speakers.silenced(on: silencesSpeakers, dark: state.up, access: access)
+        // Read only where they would go silent.
+        let access: DarkenPolicy.Speakers.Access = (wanted || (micHeard && phonePlays)) && speakersSilent == .none
+            ? (real ? AudioCaptureAccess.read() : .allowed) : .allowed
+        let dark = DarkenPolicy.Speakers.silenced(on: silencesSpeakers, dark: state.up, access: access)
+        let silent = DarkenPolicy.Speakers.silence(dark: dark, micHeard: micHeard, phonePlays: phonePlays, access: access)
         if !state.up { noAudioAccessSaid = false }
-        if wanted, !silent, !noAudioAccessSaid {
+        if wanted, silent != .all, !noAudioAccessSaid {
             print(DarkenPolicy.Speakers.notAllowed)
             noAudioAccessSaid = true
         }
         guard silent != speakersSilent else { return }
         speakersSilent = silent
         speakers.silence(silent)
+    }
+
+    /// A call on the phone: its microphone heard by an app here, and it plays this Mac's sound. Darkening on or off.
+    func call(micHeard: Bool? = nil, phonePlays: Bool? = nil) {
+        self.micHeard = micHeard ?? self.micHeard
+        self.phonePlays = phonePlays ?? self.phonePlays
+        followSpeakers()
     }
 
     /// macOS reported a display change: SillDisplays' one reconfiguration callback (its `watchReconfiguration`, the
