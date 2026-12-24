@@ -232,6 +232,9 @@ the host says it, and each kind 16's line in mic=STATE (mic=- for none). As a de
   --mic-stall=S@T    from T, nothing of the recording goes for S seconds, then all of it at once (a stalled connection)
   --mic-formats=N@T  N new epochs' formats back to back (a hostile client)
   --raw48=HEX@T      this literal kind 48 payload (hex) T seconds in
+A device's camera (kind 46, docs/iphone-mic-camera-plan.md), only to a --synthetic host on this Mac:
+  --camera           the hello (sent even without --hello) says camera 1; each kind 46 prints as "CAMERA {json}"
+  --raw46=JSON@T     send this literal kind 46 payload (an offer) T seconds in. The pictures: Scripts/camera-check
   --expect-mic=STATE at exit, the last kind 16's microphone state (none: no state): EXPECT-MIC ok or
                      EXPECT-MIC FAIL, exits 1 on failure
                      --mic and the rest go only to a --synthetic host on this Mac: a real one would hand the
@@ -278,9 +281,9 @@ TIMED = ("set", "raw17", "raw9", "pick", "fps-after", "room-after", "view-after"
          "raw27", "move", "tap", "key", "input", "gesture", "raw28", "copy", "copy-bytes", "copy-image", "raw32", "raw7", "raw15", "next-display",
          "recording", "recording-off", "pen", "raw45",
          "send-file", "cancel-files", "raw49", "raw34", "pick-files", "cancel-receive",
-         "mic", "mic-claim", "mic-end", "mic-flood", "mic-stall", "mic-formats", "raw48")
+         "mic", "mic-claim", "mic-end", "mic-flood", "mic-stall", "mic-formats", "raw48", "raw46")
 # A device's microphone (kind 48): the flags that send it, only to a --synthetic host on this Mac.
-MIC_SENDS = ("mic", "mic-claim", "mic-end", "mic-flood", "mic-stall", "mic-formats", "raw48")
+MIC_SENDS = ("mic", "mic-claim", "mic-end", "mic-flood", "mic-stall", "mic-formats", "raw48", "raw46")
 INPUT = ("move", "tap", "key", "input")
 # What --gesture may send: TrackpadGesture's six names (Gesture.swift). Anything else goes with --raw28.
 GESTURES = ("swipeUp", "swipeDown", "swipeLeft", "swipeRight", "pinch", "spread")
@@ -714,7 +717,7 @@ try:
             if not body: raise ValueError(f"--{name} needs a value")
             if name in ("big-payload", "flood") and number(body, f"--{name}") < 1: raise ValueError(f"--{name} must be at least 1")
         elif a not in ("--junk", "--stats", "--tls", "--expect-tls-fail", "--menus", "--pointer", "--audio", "--no-select", "--pair-ask",
-                       "--off-console-view", "--decline-files", "--ignore-files",
+                       "--off-console-view", "--decline-files", "--ignore-files", "--camera",
                        "--clipboard", "--clipboard-images", "--pair-ask=cable", "--pair-cancel") and not a.startswith(("--fps=", "--expect=")):
             raise ValueError(f"unknown flag {a!r}")
     events.sort(key=lambda e: (e[0], e[1]))
@@ -833,6 +836,9 @@ takes_files = valued("accept-files") is not None or "--decline-files" in flags o
     a.startswith("--pick-files@") for a in flags)
 if takes_files:
     hello = dict(hello if hello is not None else {"device": device}, files=1)
+
+if "--camera" in flags:
+    hello = dict(hello if hello is not None else {"device": device}, camera=1)
 
 if flood:
     # Connections that are reset before a byte is sent: the door must not keep them (no descriptor
@@ -1141,6 +1147,8 @@ def fire(e, now):
     if name == "set":
         change = {"token": token, **parsed}; token += 1
         s.sendall(msg(17, json.dumps(change).encode())); print(f"  sent change {json.dumps(change)} at {at}")
+    elif name == "raw46":
+        s.sendall(msg(46, text.encode())); print(f"  sent raw kind 46 {text} at {at}")
     elif name == "raw17":
         s.sendall(msg(17, text.encode())); print(f"  sent raw kind 17 {text} at {at}")
     elif name == "raw9":
@@ -1380,6 +1388,8 @@ while time.time() - t0 < dur:
             clipboards.append(t)
             shown = "no text" if t is None else f"{len(t.encode())} bytes {t[:60]!r}" + ("…" if len(t) > 60 else "")
             print(f"  clipboard at {time.time()-t0:.3f}s: {shown}" + (f" keys={sorted(d)}" if set(d) - {"text"} else ""))
+        elif kind == 46:
+            print("CAMERA " + payload.decode("utf-8", "replace"), flush=True)
         elif kind == 49:
             try:
                 d = json.loads(payload)

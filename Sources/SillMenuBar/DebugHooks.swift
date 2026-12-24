@@ -349,6 +349,7 @@ enum DebugHooks {
         case "virtualDesktopApps": config.virtualDesktopApps = flag
         case "shareFiles": config.shareFiles = flag
         case "deviceMicrophone": config.deviceMicrophone = flag
+        case "deviceCamera": config.deviceCamera = flag
         case "virtualDesktopWait":
             if let wait = Int(value).flatMap(HostConfig.VirtualDesktopWait.init(rawValue:)) { config.virtualDesktopWait = wait } else { print("SillSetAfter: virtualDesktopWait=5 or 30") }
         case "showPairingWindowToScreenSharing": pairingSharing = flag
@@ -473,6 +474,15 @@ enum DebugHooks {
         for state in MicrophoneSetup.State.allCases where state != .unavailable {
             shot(form { MicrophoneRow(state: state) {} }, "pane-permissions-microphone-\(state.rawValue)")
         }
+        // Ship Camera, the same.
+        var cameraSamples: [(String, Bool, CameraSetup.State, CameraSetup.Action?, String?)] = [("off", false, .missing, nil, nil), ("off-installed", false, .setUp, nil, nil)]
+        for state in CameraSetup.State.allCases { cameraSamples.append((state.rawValue, true, state, nil, nil)) }
+        cameraSamples.append(("installing", true, .missing, .install, nil))
+        cameraSamples.append(("failed", true, .missing, nil, CameraSetup.Copy.failed(.install, detail: "The operation couldn’t be completed.")))
+        for (name, on, state, busy, failure) in cameraSamples {
+            shot(form { CameraSection(on: .constant(on), state: state, busy: busy, failure: failure) }, "pane-camera-\(name)")
+        }
+        for state in CameraSetup.State.allCases where state != .unavailable { shot(form { CameraRow(state: state) {} }, "pane-permissions-camera-\(state.rawValue)") }
         for sample in pairingSamples() {
             shot(PairDeviceView(offer: sample.offer, status: sample.status, remoteAccess: sample.remoteAccess,
                                 actions: PairDeviceView.Actions(), now: previewNow), "pairing-\(sample.name)")

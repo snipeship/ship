@@ -258,6 +258,8 @@ package struct HostConfig: Equatable, Sendable {
     /// Ship Microphone, so it never says `microphone`), a test host has one under SILL_TEST_MIC_SINK, and
     /// Sill.app gets its own with Ship Microphone, the plan's next part.
     package var deviceMicrophone: Bool
+    /// Use iPhone and iPad cameras (CameraReceiver, kind 46): the same rules as the microphone's switch, off until turned on.
+    package var deviceCamera: Bool
 
     /// Every knob is required, so the compiler finds each place that builds one when a knob is added.
     package init(maxFPS: Int, captureScale: CGFloat, bitrate: Int, awayBitrate: Int?, awayCaptureScale: CGFloat?,
@@ -270,7 +272,7 @@ package struct HostConfig: Equatable, Sendable {
                  shareFiles: Bool, filesFolder: String?,
                  darkenCoversDrops: Bool, darkenVoiceOverLocks: Bool, lockNotAfterUnlockHere: Bool,
                  virtualDesktopWait: VirtualDesktopWait, darkenSilencesSpeakers: Bool = false, lockWait: LockWait = .long,
-                 deviceMicrophone: Bool = false) {
+                 deviceMicrophone: Bool = false, deviceCamera: Bool = false) {
         self.maxFPS = maxFPS
         self.captureScale = captureScale
         self.bitrate = bitrate
@@ -308,6 +310,7 @@ package struct HostConfig: Equatable, Sendable {
         self.virtualDesktopWait = virtualDesktopWait
         self.lockWait = lockWait
         self.deviceMicrophone = deviceMicrophone
+        self.deviceCamera = deviceCamera
     }
 
     /// The spike's knobs, formerly the `let`s at the top of the CLI's main.swift: the CLI's values, and
@@ -496,6 +499,7 @@ package struct HostConfig: Equatable, Sendable {
         if virtualDesktopWait != new.virtualDesktopWait {
             parts.append("virtual desktop kept after no device shows it \(virtualDesktopWait.rawValue) → \(new.virtualDesktopWait.rawValue) s")
         }
+        if deviceCamera != new.deviceCamera { parts.append("device cameras \(onOff(deviceCamera)) → \(onOff(new.deviceCamera))") }
         if deviceMicrophone != new.deviceMicrophone { parts.append("device microphones \(onOff(deviceMicrophone)) → \(onOff(new.deviceMicrophone))") }
         return parts.isEmpty ? "no change" : parts.joined(separator: ", ")
     }

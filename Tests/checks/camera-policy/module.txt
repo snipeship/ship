@@ -1,0 +1,10 @@
+flags: -package-name sill
+Sources/StreamProtocol/Camera.swift
+Sources/StreamProtocol/CameraLane.swift
+Sources/StreamProtocol/CameraPolicy.swift
+Sources/StreamProtocol/StreamMessage.swift
+Sources/StreamProtocol/SafeText.swift
+Sources/StreamProtocol/Switcher.swift
+Sources/SillHost/CameraSetup.swift
+Sources/SillHost/MicrophoneSetup.swift
+Sources/SillHost/CameraTestHook.swift

@@ -23,6 +23,7 @@ struct HostSettingsPanel: View {
     @ObservedObject var client: StreamClient
     /// Share Microphone, the app's one switch (MicrophoneSwitch; docs/microphone-plan.md).
     @ObservedObject private var microphoneSwitch = MicrophoneSwitch.shared
+    @ObservedObject private var cameraSwitch = CameraSwitch.shared
     /// Done, Esc or ⌘., and the VoiceOver escape gesture.
     let close: () -> Void
     /// Pair This iPhone…: the stream screen puts the panel away and covers the stream with the pairing overlay.
@@ -783,6 +784,26 @@ struct HostSettingsPanel: View {
             Footer("\(macFirst) keeps playing its sound too.")
         }
         microphoneRows
+        cameraRows
+    }
+
+    /// The camera's, in the same form (CameraPolicy.row).
+    @ViewBuilder private var cameraRows: some View {
+        if case .shown(let enabled, let footnote) = client.camera.row {
+            Rows {
+                ToggleRow(title: CameraPolicy.Copy.rowTitle,
+                          isOn: Binding(get: { cameraSwitch.on || cameraSwitch.asking }, set: { on in client.noteAction(); cameraSwitch.set(on) }))
+                    .disabled(!enabled)
+                    .accessibilityHint(CameraPolicy.Copy.rowSpoken(mac: mac, device: device))
+                if cameraSwitch.permission == .denied {
+                    NavRow(title: MicrophonePolicy.Copy.openSettings) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
+            }
+            .padding(.top, 10)
+            Footer(footnote)
+        }
     }
 
     /// This device's microphone as Ship Microphone on the Mac (docs/iphone-mic-camera-plan.md), shown as

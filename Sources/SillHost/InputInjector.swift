@@ -24,7 +24,7 @@ import StreamProtocol
 @MainActor
 final class InputInjector {
     /// Two downs of the same button within this time and distance are a double (then triple) click.
-    private static let multiClickInterval: CFTimeInterval = 0.35
+    private static let multiClickInterval: CFTimeInterval = 0.5       // macOS's own
     private static let multiClickSlop: CGFloat = 12
 
     private struct ButtonState {

@@ -1,0 +1,5 @@
+# `camera-policy`
+
+**Checks:** an iPhone's or iPad's camera as Ship Camera on the Mac (docs/iphone-mic-camera-plan.md). The Mac's rule: whose camera it is (the first that offers, a claim alone takes it over, the last holder's again after a new connection, the next as it goes), that nothing films with the switch off, the camera not set up, the Mac locked, nobody watching or a device not paired, the 0.7 s an app may take to open it again, each word a device hears, and the still the apps see instead of a picture. The device's: that it films only with its switch and permission on, in front, in the chosen window, unlocked, unpaused and within ten seconds of the Mac's word, over every combination of those; its offers and pauses; the row and its words. Kind 46's JSON with fields and states of a later build. The apps' names. The setup's states, buttons and words, macOS's answers, and the test hook's refusals.
+
+**Compiles:** `Sources/StreamProtocol/Camera.swift`, `CameraLane.swift`, `CameraPolicy.swift`, `StreamMessage.swift`, `SafeText.swift` and `Switcher.swift`, `Sources/SillHost/CameraSetup.swift`, `MicrophoneSetup.swift` and `CameraTestHook.swift`

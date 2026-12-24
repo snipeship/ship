@@ -1,0 +1,5 @@
+# `camera-lane`
+
+**Checks:** the live lane that carries an iPhone's camera beside the session (docs/iphone-mic-camera-plan.md §2). The seal: a packet changed anywhere, cut short, of another key or lane, sent back or sent twice is nothing; packets overtaken by others are each taken once. Pictures cut into equal parts and whole again; the reports' bytes; malformed ones of both. The receiver by hand: order, what is missing asked for once and again, given up and a whole picture asked for, a device that began again, the numbers' end. The sender: the ladder of sizes, the pacer (never two packets at once, nothing old behind a whole picture). Then both ends as they ship over eight simulated links from home Wi-Fi to 0.8 Mbit/s, with a person typing all along: how long keys wait, pictures a second, delay, the longest stop, how much of the link is used; a link that shrinks, one that carries nothing for three seconds, one that never does.
+
+**Compiles:** `Sources/StreamProtocol/Camera.swift`, `CameraLane.swift`, `CameraSending.swift` and `StreamMessage.swift`

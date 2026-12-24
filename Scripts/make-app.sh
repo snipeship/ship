@@ -130,12 +130,15 @@ fi
 if [ "${SILL_UNIVERSAL:-}" = 1 ]; then
     bin=.build/universal
     for arch in arm64 x86_64; do
-        swift build -c release --product SillMenuBar --triple "$arch-apple-macosx" --scratch-path "$bin/$arch"
-        cp "$(swift build -c release --product SillMenuBar --triple "$arch-apple-macosx" --scratch-path "$bin/$arch" --show-bin-path)/SillMenuBar" "$bin/SillMenuBar-$arch"
+        for product in SillMenuBar SillCameraFeeder; do
+            swift build -c release --product $product --triple "$arch-apple-macosx" --scratch-path "$bin/$arch"
+            cp "$(swift build -c release --product $product --triple "$arch-apple-macosx" --scratch-path "$bin/$arch" --show-bin-path)/$product" "$bin/$product-$arch"
+        done
     done
-    lipo -create "$bin/SillMenuBar-arm64" "$bin/SillMenuBar-x86_64" -output "$bin/SillMenuBar"
+    for product in SillMenuBar SillCameraFeeder; do lipo -create "$bin/$product-arm64" "$bin/$product-x86_64" -output "$bin/$product"; done
 else
     swift build -c release --product SillMenuBar
+    swift build -c release --product SillCameraFeeder
     bin="$(swift build -c release --product SillMenuBar --show-bin-path)"
 fi
 app=.build/Ship.app
@@ -214,6 +217,18 @@ mkdir -p "$driver/Contents/MacOS"
 cp Sources/SillMicrophone/Info.plist "$driver/Contents/Info.plist"
 xcrun --sdk macosx clang -std=c11 -O2 -Wall -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 -bundle \
     -framework CoreFoundation -o "$driver/Contents/MacOS/Ship Microphone" Sources/SillMicrophone/SillMicrophone.c
+
+# Ship Camera (docs/iphone-mic-camera-plan.md): the feeder, a helper of Ship's own, and the small app with the camera
+# extension, which Settings copies to /Applications. That one is signed by its own project under a development profile
+# (Scripts/build-camera.sh); without the team that has one, or in a release, Ship is built without it and says so in Settings.
+mkdir -p "$stage/Contents/Helpers"
+feeder="$stage/Contents/Helpers/ShipCameraFeeder"
+cp "$bin/SillCameraFeeder" "$feeder"
+if [ "$release" = 1 ] || [ "${SILL_NO_CAMERA:-}" = 1 ]; then echo "Ship Camera is left out of this build." >&2
+elif Scripts/build-camera.sh; then
+    mkdir -p "$stage/Contents/Library/Camera"
+    ditto ".build/camera/Ship Camera.app" "$stage/Contents/Library/Camera/Ship Camera.app"
+else echo "warning: Ship Camera did not build; this Ship has no camera inside." >&2; fi
 
 if [ -z "$identity" ]; then
     identity="-"
@@ -339,7 +354,7 @@ if [ "$release" = 1 ]; then
         # ._embedded.provisionprofile with the download's quarantine record); a file cat writes gets
         # none of them (measured 2026-09-27).
         cat "$profile" > "$stage/Contents/embedded.provisionprofile"
-        codesign --force --options runtime --timestamp --sign "$identity" "$driver"
+        codesign --force --options runtime --timestamp --sign "$identity" "$driver" "$feeder"
         codesign --force --options runtime --timestamp --entitlements "$ents" --sign "$identity" "$stage"
         # After signing: the certificate that signed it must be one the profile lists. A profile
         # names the certificates it covers, so a renewed Developer ID certificate needs the profile
@@ -366,13 +381,13 @@ if [ "$release" = 1 ]; then
         fi
         keychain_note="data-protection keychain (access group $group)"
     else
-        codesign --force --options runtime --timestamp --sign "$identity" "$driver"
+        codesign --force --options runtime --timestamp --sign "$identity" "$driver" "$feeder"
         codesign --force --options runtime --timestamp --sign "$identity" "$stage"
         keychain_note="login keychain (no provisioning profile at '$profile'; to harden the identity keychain, mint one — docs/release-checklist.md)"
     fi
 else
     # get-task-allow lets lldb and Xcode's Attach to Process attach to the hardened app.
-    codesign --force --options runtime --timestamp=none --sign "$identity" "$driver"
+    codesign --force --options runtime --timestamp=none --sign "$identity" "$driver" "$feeder"
     codesign --force --options runtime --timestamp=none --entitlements Packaging/SillDebug.entitlements --sign "$identity" "$stage"
     keychain_note="login keychain (a development build has no keychain-access-groups entitlement)"
 fi

@@ -1,0 +1,4 @@
+Sources/StreamProtocol/Camera.swift
+Sources/StreamProtocol/CameraLane.swift
+Sources/StreamProtocol/CameraSending.swift
+Sources/StreamProtocol/StreamMessage.swift

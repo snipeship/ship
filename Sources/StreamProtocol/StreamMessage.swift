@@ -101,8 +101,7 @@ public enum StreamMessageKind: UInt8 {
                              // stroke with its samples (position, pressure, tilt), which the Mac posts as the mouse
                              // events of kind 8 carrying a tablet pen's fields. Only to a host whose window list says
                              // `pencil` 1 or more; any other host gets the Pencil as kind 8
-    // The Desktop's displays (DesktopDisplays.swift, issue #91), after the pen's 45 and 46, which is held for the
-    // camera (the list below). Older hosts map it to `.unknown` and skip it. In the compatibility floor since both
+    // The Desktop's displays (DesktopDisplays.swift, issue #91), after the pen's 45 and the camera's 46. Older hosts map it to `.unknown` and skip it. In the compatibility floor since both
     // apps' 0.6.2, with the window list's `desktopDisplays`, `desktopDisplay` and `desktopDisplayNames`.
     case nextDisplay = 47    // device → host, empty payload: the Desktop button tapped while the Desktop
                              // streams, so the Desktop moves to the Mac's next stop (DesktopDisplays: the
@@ -111,7 +110,7 @@ public enum StreamMessageKind: UInt8 {
                              // streams, refused while the Mac is locked. A person at the device (DisplayWake).
                              // `{"number": n}` is kept for PR #296's list
     // A hovering Pencil's pointer over an app's own cursor (Viewport.swift's CursorKind). 50, not the 46 it was
-    // written with: 46 is held for the camera, 48 for the microphone and 49 for files (2026-11-18, the plans'
+    // written with: 46 is the camera's, 48 for the microphone and 49 for files (2026-11-18, the plans'
     // overview, §1.1).
     case cursorKind = 50     // host → client: JSON CursorKind — whether the cursor of the kind 14 that follows it is one
                              // of macOS's standard ones or an app's own (a brush outline). Older devices skip it
@@ -126,8 +125,6 @@ public enum StreamMessageKind: UInt8 {
     // out of this list as it adds the case; a new claim adds its line here first.
     //   29–31, 33, 35–42  pull request #66 (Sill Viewer, with #72 and #73). #158 writes 33 too
     //                     (`editableFocus`): for #158 and #66 to settle
-    //   46        the camera (#193): types 1 and 2 device → host (`CameraFormat`, `CameraFrame`), type 3
-    //             host → device (`CameraDemand`)
     //   53–59     free
     //   60, 61    pull request #195's relay (`relayInvite`, `relayJoin`)
     //   62–249    free
@@ -147,6 +144,11 @@ public enum StreamMessageKind: UInt8 {
     case fileTransfer = 49   // both ways: JSON FileTransfer — a transfer's offer, answer, acknowledgements, each
                              // file's SHA-256, its result, a cancel, and a device's pick of the Mac's files; only
                              // where kind 34 may go (FilePolicy)
+    // This device's camera as a camera on the Mac (Camera.swift, 2026-12-23), on the number held for it. Its pictures go
+    // beside this connection, over the live lane (CameraLane.swift). Older peers skip it.
+    case camera = 46         // both ways, JSON. Host → device: CameraWord, what the Mac does with this device's camera now, and
+                             // while an app there watches, where its pictures go; only to a device whose hello says `camera`
+                             // 1 or more. Device → host: CameraOffer; only to a host that sent a 46. Never a person (DisplayWake)
     case unknown = 255       // never sent: what parseHeader yields for a kind this build does not know
 }
 

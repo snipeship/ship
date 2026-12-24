@@ -13,6 +13,7 @@ final class AppModel {
     let permissions: PermissionsModel
     /// Ship Microphone's install, update, sound restart and removal (Settings › Streaming and Permissions).
     let microphoneInstaller = MicrophoneInstaller()
+    let cameraInstaller = CameraInstaller()
     let loginItem = LoginItemModel()
     /// `--synthetic`: the Desktop streams a test pattern and the host stays off Bonjour, exactly
     /// as with the CLI's flag. No onboarding in this mode.
@@ -102,9 +103,10 @@ final class AppModel {
                                               displayGuard: Self.bundled,
                                               // Ship Microphone's feed: Sill.app's own, whose bundle ID alone the plug-in
                                               // takes it from (docs/microphone-plan.md §3.2); never a synthetic host's.
-                                              microphoneFeed: Self.bundled && !synthetic)
+                                              microphoneFeed: Self.bundled && !synthetic, cameraFeed: Self.bundled && !synthetic)
                 c.keepRunningOnListenerFailure()
                 coordinator = c
+                cameraInstaller.changed = { [weak c] in c?.cameraSetupChanged() }
                 // One path from the controls to the host, synchronous: the host's target equals
                 // settings.config at every main-actor turn, so a device's change and a menu click
                 // never undo each other.

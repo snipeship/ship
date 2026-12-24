@@ -14,6 +14,7 @@ let package = Package(
         .executable(name: "SillHost", targets: ["SillHostCLI"]),
         // Sill.app's executable. Scripts/make-app.sh wraps it into the bundle and signs it.
         .executable(name: "SillMenuBar", targets: ["SillMenuBar"]),
+        .executable(name: "SillCameraFeeder", targets: ["SillCameraFeeder"]),
         // No product for SillHostCore: the iOS project links this package and must never see it.
     ],
     targets: [
@@ -30,6 +31,9 @@ let package = Package(
         .target(name: "SillFeed", linkerSettings: [.linkedFramework("CoreAudio")]),
         // The command-line host: flags, the run loop, the Terminal permission hint.
         .executableTarget(name: "SillHostCLI", dependencies: ["SillHostCore", "StreamProtocol"]),
+        // Ship Camera's feeder: a small program inside Ship.app that decodes the iPhone's camera and hands it to the camera
+        // extension (Packaging/Camera, built by Scripts/build-camera.sh).
+        .executableTarget(name: "SillCameraFeeder", dependencies: ["StreamProtocol"]),
         // The menu bar app: status item, Settings and Log windows (AppKit lifecycle, SwiftUI panes).
         .executableTarget(name: "SillMenuBar", dependencies: ["SillHostCore", "StreamProtocol"]),
         // Milestone 3 spike: virtual display + window move + capture. Its VirtualDisplay.swift

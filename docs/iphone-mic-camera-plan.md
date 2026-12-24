@@ -159,16 +159,18 @@ Each phase stops if its gate fails. Sizes are estimates of new or changed lines,
   short dictations in five minutes all work. After a 3 s stall no old sound plays and it is back within 3.5 s. Works
   with the screen dark. Zoom, FaceTime, Meet in Chrome and dictation each record it. No echo at the far end.
 
-**2. The live lane** (about 1,500 lines, some 300 of them Go)
+**2. The live lane** (about 1,500 lines, some 300 of them Go). Built 2026-12-23; the gate met in the simulated links.
 - Rate control is tuned in the narrow-link simulation first, then with a dummy camera on the real phone.
 - *Gate:* typing's slowest 5% gain 5 ms or less at 5 Mbit/s and above, two packet times or less below that. The Mac's
   own picture keeps its delay and frame rate. Sound is back within 1 s of a stall. If typing misses, no camera ships.
 
-**3. Ship Camera on the Mac, with a test pattern** (about 1,500 lines, half from the branch)
+**3. Ship Camera on the Mac, with a test pattern** (about 1,500 lines, half from the branch). Built 2026-12-23; not yet
+installed (docs/steps/2026-12-23-ship-camera.md).
 - *Gate:* shows in Zoom, FaceTime, Meet, Safari and QuickTime. Killing the feeder heals in 2 s. Under 0.5% of a core
   when unused. The placeholder, a picture and the placeholder again all arrive.
 
-**4. The iPhone's camera** (about 2,000 lines, over half from the branch; port the files, do not merge)
+**4. The iPhone's camera** (about 2,000 lines, over half from the branch; port the files, do not merge). Built 2026-12-23;
+not yet run on a phone.
 - *Gate:* first picture within 1.2 s, 130 ms or less at the median. A 30-minute call beside a live Mac stream without
   serious heat. Typing's gate still met. Both dots off within 1 s of the Mac app closing.
 

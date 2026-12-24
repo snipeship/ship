@@ -18,6 +18,8 @@ MUTANTS = [
     ("L9 the trackpad under the home indicator", L, "static let bottom: CGFloat = 21", "static let bottom: CGFloat = 8"),
     ("L10 the trackpad off centre", L, "x: snap((size.width - width) / 2), y: padTop", "x: snap((size.width - width) / 2) + 6, y: padTop"),
     ("L11 a button on the trackpad", L, "snap((Self.side + pad.minX) / 2 - s / 2)", "snap(pad.minX - s / 2)"),
+    ("L20 the camera's button at the trackpad", L, "size.width - 2 * rest", "size.width"),
+    ("L21 the camera's button on the keyboard's", L, "+ s / 2 + gap)", "- s / 2 + gap)"),
     ("L12 rows under 38 pt", L, "max(38, 38 +", "max(30, 30 +"),
     ("L13 rows over 46 pt", L, "min(46, max", "min(60, max"),
     ("L14 no slack for a rolling finger", L, "static let slack: CGFloat = 12", "static let slack: CGFloat = 2"),

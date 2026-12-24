@@ -101,6 +101,20 @@ func TestFarSide(t *testing.T) {
 			go func() { io.Copy(c, c); c.Close() }()
 		}
 	}()
+	udp, err := mac.ListenPacket("udp", net.JoinHostPort(st.TailscaleIPs[0].String(), "7456"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		b := make([]byte, 2000)
+		for {
+			k, who, err := udp.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			udp.WriteTo(b[:k], who)
+		}
+	}()
 	macKey := st.Self.PublicKey
 	admin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		on := r.URL.Query().Get("on") == "1"

@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1000001000000000000A21E /* PadTouch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F21E /* PadTouch.swift */; };
+		A1000001000000000000A21D /* CameraPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F21D /* CameraPanel.swift */; };
+		A1000001000000000000A21C /* DeviceCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F21C /* DeviceCamera.swift */; };
+		A1000001000000000000A21B /* CameraCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F21B /* CameraCapture.swift */; };
+		A1000001000000000000A21A /* CameraLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F21A /* CameraLink.swift */; };
+		A1000001000000000000A219 /* CameraEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F219 /* CameraEncoder.swift */; };
 		A1000001000000000000A218 /* WorkspaceTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F218 /* WorkspaceTiles.swift */; };
 		A1000001000000000000A216 /* MicrophoneSink.m in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F216 /* MicrophoneSink.m */; };
 		A1000001000000000000A214 /* LookControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F214 /* LookControls.swift */; };
@@ -130,6 +136,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A1000001000000000000F21E /* PadTouch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadTouch.swift; sourceTree = "<group>"; };
+		A1000001000000000000F21D /* CameraPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPanel.swift; sourceTree = "<group>"; };
+		A1000001000000000000F21C /* DeviceCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCamera.swift; sourceTree = "<group>"; };
+		A1000001000000000000F21B /* CameraCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCapture.swift; sourceTree = "<group>"; };
+		A1000001000000000000F21A /* CameraLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraLink.swift; sourceTree = "<group>"; };
+		A1000001000000000000F219 /* CameraEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraEncoder.swift; sourceTree = "<group>"; };
 		A1000001000000000000F218 /* WorkspaceTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTiles.swift; sourceTree = "<group>"; };
 		A1000001000000000000F217 /* Sill-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Sill-Bridging-Header.h"; sourceTree = "<group>"; };
 		A1000001000000000000F216 /* MicrophoneSink.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MicrophoneSink.m; sourceTree = "<group>"; };
@@ -273,6 +285,12 @@
 			isa = PBXGroup;
 			children = (
 				A1000001000000000000F001 /* SillApp.swift */,
+				A1000001000000000000F21E /* PadTouch.swift */,
+				A1000001000000000000F21D /* CameraPanel.swift */,
+				A1000001000000000000F21C /* DeviceCamera.swift */,
+				A1000001000000000000F21B /* CameraCapture.swift */,
+				A1000001000000000000F21A /* CameraLink.swift */,
+				A1000001000000000000F219 /* CameraEncoder.swift */,
 				A1000001000000000000F218 /* WorkspaceTiles.swift */,
 				A1000001000000000000F217 /* Sill-Bridging-Header.h */,
 				A1000001000000000000F216 /* MicrophoneSink.m */,
@@ -503,6 +521,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000001000000000000A001 /* SillApp.swift in Sources */,
+				A1000001000000000000A21E /* PadTouch.swift in Sources */,
+				A1000001000000000000A21D /* CameraPanel.swift in Sources */,
+				A1000001000000000000A21C /* DeviceCamera.swift in Sources */,
+				A1000001000000000000A21B /* CameraCapture.swift in Sources */,
+				A1000001000000000000A21A /* CameraLink.swift in Sources */,
+				A1000001000000000000A219 /* CameraEncoder.swift in Sources */,
 				A1000001000000000000A218 /* WorkspaceTiles.swift in Sources */,
 				A1000001000000000000A216 /* MicrophoneSink.m in Sources */,
 				A1000001000000000000A214 /* LookControls.swift in Sources */,

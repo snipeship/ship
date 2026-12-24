@@ -394,6 +394,8 @@ private struct StreamingPane: View {
                               mayEcho: DarkenPolicy.Speakers.callWarns(model.permissions.systemAudio)) { action in
                 model.microphoneInstaller.run(action)
             }
+            CameraSection(on: $settings.config.deviceCamera, state: snapshot.cameraSetup ?? .unavailable,
+                          busy: model.cameraInstaller.busy, failure: model.cameraInstaller.failure) { model.cameraInstaller.run($0) }
             Section {
                 Toggle("Stream from a virtual display", isOn: $settings.config.virtualDisplay)
                 if let trouble = displayTrouble(snapshot) {

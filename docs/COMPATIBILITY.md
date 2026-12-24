@@ -13,6 +13,11 @@ device keeps working with Macs from the first public build on, or each says why
   `MicrophoneFormat`'s fields, the list's `microphone` and kind 16's `microphone` with its states. It goes only to a host
   whose list says 1 or more. A host takes 1 to 255 packets a message (a device sends one); `refused` is read, and no
   host says it since 2026-12-22.
+- A device's camera (kind 46, Camera.swift, CameraLane.swift), once a public build carries it: `CameraWord` (host → device)
+  and `CameraOffer` (device → host), JSON; the hello's `camera` (1). A host says kind 46 only to a device whose hello says
+  `camera` 1 or more, and a device only to a host that sent one. The pictures never go on the connection: they go on the live
+  lane, UDP, to the port and with the 32-byte key the word names (`CameraLane.Address`; ChaCha20-Poly1305, a counter of 64
+  bits in every packet, 1,200 bytes at most). A later lane is another field of the word; this one's bytes stay.
 - Kept as they are: the home door as Sill.app 1.0 ships it, TLS with pairing at home
   (docs/home-pairing-plan.md, branch `home-pairing`; it ships before 1.0, Noah 2026-09-25), not
   the plain-TCP `_sill._tcp` door, which only development builds and the CLI without `--pairing`
@@ -23,7 +28,7 @@ device keeps working with Macs from the first public build on, or each says why
   Clipboard; 44, a device's keyframe request after its picture was interrupted, empty, which a host
   from before skips; 47, the Desktop's next stop, empty, below; 45, an Apple Pencil's, and 50, the cursor's kind, with Pen.swift's JSON, once a
   public build carries them, below; 29 to 31, 33 and 35 to 42 stay
-  free, pull request #66's; 46, 48, 60 and 61 are held for work being built, as the
+  free, pull request #66's; 46, a device's camera, above; 48, 60 and 61 are held for work being built, as the
   list of held numbers in StreamMessage.swift says, where every new kind's number is claimed
   first; and 43 is the Mac's sound's, below), inside `sill/1` at both doors (19 and 20 on their own
   `sill-pair/1` connection, the

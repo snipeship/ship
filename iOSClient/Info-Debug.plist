@@ -23,7 +23,7 @@
 	</array>
 	<!-- Add a Mac: the embedded scanner reads the pairing code the Mac shows. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Ship scans the code on your Mac to pair with it.</string>
+	<string>Ship scans the code on your Mac to pair with it. Apps on your Mac can use this camera while you allow it in Ship’s settings, and it is on only while one does.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Apps on your Mac can use this microphone while you allow it in Ship’s settings. Ship listens only while one does.</string>
 	<!-- sill://pair links from the Camera or Messages. Never acted on without a confirmation, since

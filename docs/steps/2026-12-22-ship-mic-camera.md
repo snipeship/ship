@@ -69,4 +69,4 @@ The phone's own capture and Wi-Fi come on top, and only the real devices can say
 
 **Not yet.** The mute button, Zoom, FaceTime, Meet and dictation by name, the dark screen, the delay measured, half an hour
 in one go, whether others' voices leak back; the Duo's own tests (Ship Test is on it), the probes' removal. Phases 2 to 4, the
-camera, have not begun.
+camera: docs/steps/2026-12-23-ship-camera.md.

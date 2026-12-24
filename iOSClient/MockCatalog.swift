@@ -110,6 +110,9 @@ enum MockCatalog {
         // mock Mac a Sill.app that takes the microphone (its list's `microphone` and kind 16's `microphone` as the
         // case has them). Without it the mock Mac lists no microphone and has no version: no row, as before.
         if let c = UserDefaults.standard.string(forKey: "SillMicCase") { seedMicrophone(client, c) }
+        // `-SillCameraCase ready|waiting|inuse|hidden|another|off|setup|denied|blocked`: Share Camera's row, and the button and
+        // light while an app on the mock Mac watches. No camera is opened.
+        if let c = UserDefaults.standard.string(forKey: "SillCameraCase") { seedCamera(client, c) }
         // `-SillMacLocked 1|2|unlocking|view` (docs/locked-mac-plan.md, docs/off-console-plan.md): the mock Mac's screen is locked (1), it is
         // switched to another user (2), as its LockPolicy sends it (no windows, thumbnails, apps or clipboard,
         // its placeholder streaming as the Desktop, the cover over it), or it was just unlocked and its
@@ -190,6 +193,23 @@ enum MockCatalog {
         if let menus { client.showMockMenus(macMenus(client.macLocked ? MenuCase.none : menus)) }   // the view too: no app's menus
         if let pointer { seedPointer(client, pointer, pencilPointer: pencilPointer) }
         return client
+    }
+
+    private static func seedCamera(_ client: StreamClient, _ c: String) {
+        var r = CameraPolicy.Device()
+        r.connected = true; r.foreground = true; r.chosen = true; r.permission = c == "denied" ? .denied : .granted
+        r.switchOn = !["ready", "off", "setup", "denied"].contains(c)
+        r.wordAt = ProcessInfo.processInfo.systemUptime + 3600
+        let lane = CameraLane.Address(id: 1, port: 1, key: Data(count: 32))
+        switch c {
+        case "inuse", "hidden", "blocked": r.word = CameraWord(state: CameraWord.wanted, app: "Zoom", lane: lane); r.hidden = c == "hidden"; DeviceCamera.debugShown = true
+        case "another": r.word = CameraWord(state: CameraWord.another, device: "Your iPhone")
+        case "off": r.word = CameraWord(state: CameraWord.off)
+        case "setup": r.word = CameraWord(state: CameraWord.notReady)
+        default: r.word = CameraWord(state: CameraWord.idle)
+        }
+        CameraSwitch.shared.debugSet(on: r.switchOn, permission: r.permission)
+        client.camera.debugSet(r, link: c == "blocked" ? .blocked : .flowing)
     }
 
     /// Share Microphone's states for the harness's photos: `ready` (off, the Mac ready), `waiting` (on, no app on

@@ -166,7 +166,7 @@ check(Wire.decode(WindowList.self, from: Wire.encode(takes))?.gestures == 1, "ge
 check(StreamMessageKind.gesture.rawValue == 28 && StreamMessageKind(rawValue: 28) == .gesture, "kind 28 is gesture")
 check(StreamMessageKind(rawValue: 27) == .fetchMenu && StreamMessageKind(rawValue: 43) == .audio, "27 is the menus' fetch, 43 the Mac's sound")
 // Kind 50, CursorKind: whether the cursor of the kind 14 after it is a standard one (Viewport.swift). 50, not the 46 it
-// was written with: 46 is held for the camera, 48 for the microphone, 49 for files.
+// was written with: 46 is the camera's, 48 for the microphone, 49 for files.
 check(StreamMessageKind.cursorKind.rawValue == 50 && StreamMessageKind(rawValue: 50) == .cursorKind, "kind 50 is cursorKind")
 // Kinds 51 and 52, the Mac's workspaces (Workspaces.swift, 2026-12-22), only between two that said so.
 check(StreamMessageKind.workspaces.rawValue == 51 && StreamMessageKind.workspaceCommand.rawValue == 52, "kinds 51 and 52 are the workspaces")
@@ -363,8 +363,8 @@ check(decodedOld != nil && decodedOld?.pencil == nil, "an older host's list deco
 check(Wire.decode(WindowList.self, from: Wire.encode(withPencil))?.pencil == 1 && Wire.decode(WindowList.self, from: Wire.encode(withPencil))?.gestures == 1,
       "pencil round-trips, beside gestures")
 check(StreamMessageKind.pen.rawValue == 45 && StreamMessageKind(rawValue: 45) == .pen, "kind 45 is pen")
-check([46, 53].allSatisfy { StreamMessageKind(rawValue: $0) == nil },
-      "46 (held for the camera) and 53 not this build's; 48 is the microphone's, 49 files' (set-070-b), 51 and 52 the workspaces'")
+check(StreamMessageKind(rawValue: 53) == nil && StreamMessageKind(rawValue: 46) == .camera,
+      "46 the camera's, 53 not this build's; 48 is the microphone's, 49 files' (set-070-b), 51 and 52 the workspaces'")
 let penMessage = StreamMessage(kind: .pen, timestamp: 1, isKeyframe: false, payload: Wire.encode(penMove)).serialized()
 check(StreamMessage.parseHeader(penMessage)?.kind == .pen, "the pen's header parses")
 check(penMessage.first == 45 && penMessage.count == StreamMessage.headerLength + Wire.encode(penMove).count, "kind 45 first, one header, then the JSON")
@@ -438,8 +438,8 @@ check(Wire.decode(ReaderOf173.self, from: Wire.encode(named)).map { $0.desktopDi
 check(Wire.decode(ReaderBefore.self, from: Wire.encode(named)).map { $0.macName == "Mac mini" && $0.clipboard == 2 } == true,
       "a reader from before them skips all three")
 check(StreamMessageKind.nextDisplay.rawValue == 47 && StreamMessageKind(rawValue: 47) == .nextDisplay, "kind 47 is the next display")
-check(StreamMessageKind(rawValue: 45) == .pen && StreamMessageKind(rawValue: 46) == nil,
-      "45 the Pencil's, 46 not this build's (held for the camera)")
+check(StreamMessageKind(rawValue: 45) == .pen && StreamMessageKind(rawValue: 46) == .camera,
+      "45 the Pencil's, 46 the camera's")
 // Kind 48, the device's microphone (Microphone.swift, docs/microphone-plan.md §4): its number, the window list's
 // `microphone` and kind 16's `microphone`, which an older reader skips. The rest of its wire is the microphone
 // check's.

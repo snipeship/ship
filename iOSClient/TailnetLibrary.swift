@@ -209,6 +209,27 @@ final class TailnetLibrary: @unchecked Sendable {
         return id
     }
 
+    /// A way for the camera's datagrams to `host`:`port`: the 127.0.0.1 port that carries them, for the app's own port `from` alone; nil when there is
+    /// none. Calls back on `queue`; `cancel` closes it.
+    func lane(host: String, port: Int, from: UInt16, on queue: DispatchQueue, done: @escaping (UInt16?) -> Void) -> Int32 {
+        lock.lock()
+        lastDial += 1
+        let id = lastDial
+        dialing.insert(id)
+        lock.unlock()
+        #if canImport(CShipTailscale)
+        concurrent.async { [self] in
+            let answer = isCalledOff(id, over: false) ? -5 : host.withCString { ship_ts_lane(id, UnsafeMutablePointer(mutating: $0), Int32(port), Int32(from), 4000) }
+            if isCalledOff(id, over: true) { ship_ts_cancel(id) }
+            queue.async { done(answer > 0 ? UInt16(exactly: answer) : nil) }
+        }
+        #else
+        _ = isCalledOff(id, over: true)
+        queue.async { done(nil) }
+        #endif
+        return id
+    }
+
     /// Nobody wants that dial any more: it ends, or the way in it opened closes. Left alone, each would hold one of the Mac's two places for this device.
     func cancel(_ id: Int32) {
         lock.lock()

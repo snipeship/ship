@@ -31,6 +31,12 @@ struct LaptopDeckMicrophone {
     let toggle: () -> Void
 }
 
+/// This device's camera while an app on the Mac watches it: the button that shows it.
+struct LaptopDeckCamera {
+    let client: StreamClient
+    let camera: DeviceCamera
+}
+
 struct LaptopDeck<Pad: View>: View {
     /// The room under the window bar, down to the foot of the screen.
     let size: CGSize
@@ -48,6 +54,8 @@ struct LaptopDeck<Pad: View>: View {
     let model: LaptopDeckModel
     /// Nil while nothing on the Mac uses this device's microphone.
     var microphone: LaptopDeckMicrophone? = nil
+    /// Nil while nothing there watches its camera.
+    var camera: LaptopDeckCamera? = nil
     @ViewBuilder let trackpad: (LaptopDeckPad) -> Pad
 
     @AppStorage(LaptopDeckSettings.largeTrackpadKey) private var largeTrackpad = false
@@ -98,6 +106,14 @@ struct LaptopDeck<Pad: View>: View {
                     .deckPlaced(rect)
                     .transition(.opacity)
             }
+            if let rect = layout.cameraButton, let c = camera {
+                CameraButton(client: c.client, camera: c.camera, laptop: true) {
+                    restLabel(c.camera.filming ? "video.fill" : "video.slash.fill", tint: c.camera.filming ? .orange : Palette.barLabel)
+                }
+                .buttonStyle(RestButtonStyle())
+                .deckPlaced(rect)
+                .transition(.opacity)
+            }
             if let rect = layout.trackpadSizeButton {
                 restButton("arrow.up.left.and.arrow.down.right", "Large trackpad", hint: "Puts the keyboard away", action: { setLarge(true) })
                     .deckPlaced(rect)
@@ -114,17 +130,19 @@ struct LaptopDeck<Pad: View>: View {
 
     /// The quiet buttons in the palm rests.
     private func restButton(_ symbol: String, _ label: String, hint: String, tint: Color = Palette.barLabel, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: LaptopDeckLayout.buttonSize, height: LaptopDeckLayout.buttonSize)
-                .contentShape(Rectangle())
-        }
+        Button(action: action) { restLabel(symbol, tint: tint) }
         .buttonStyle(RestButtonStyle())
         .accessibilityLabel(label)
         .accessibilityHint(hint)
     }
+}
+
+private func restLabel(_ symbol: String, tint: Color) -> some View {
+    Image(systemName: symbol)
+        .font(.system(size: 17, weight: .medium))
+        .foregroundStyle(tint)
+        .frame(width: LaptopDeckLayout.buttonSize, height: LaptopDeckLayout.buttonSize)
+        .contentShape(Rectangle())
 }
 
 private struct RestButtonStyle: ButtonStyle {

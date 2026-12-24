@@ -468,7 +468,8 @@ struct PortraitStreamScreen: View {
                            active: !hidden && !settingsOpen && !drawerOpen && !tourOpen && !preview,
                            send: { client.sendFromKeyRow($0) },
                            showSystemKeyboard: { overlay.toggleKeyboard() }, model: deck,
-                           microphone: client.micHeard ? LaptopDeckMicrophone(muted: client.micMuted) { client.setMicrophoneMuted(!client.micMuted) } : nil) { pad in
+                           microphone: client.micHeard ? LaptopDeckMicrophone(muted: client.micMuted) { client.setMicrophoneMuted(!client.micMuted) } : nil,
+                           camera: client.camera.held ? LaptopDeckCamera(client: client, camera: client.camera) : nil) { pad in
                     if !preview {
                         TrackpadView(send: { sendWithDeck($0) },
                                      setPointer: { client.setOwnPointer($0, from: .trackpad) },

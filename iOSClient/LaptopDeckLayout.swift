@@ -124,6 +124,8 @@ struct LaptopDeckLayout: Equatable {
     /// Mute, beside the system keyboard's button: shown only while the Mac hears this device's microphone, so its place is
     /// kept clear and no other button moves when a call begins.
     let microphoneButton: CGRect?
+    /// The camera's, on the other side of it, by the same rule.
+    let cameraButton: CGRect?
 
     /// `rowPitch`: nil for the deck's own choice from its height. The harness draws others beside it.
     init(size: CGSize, mode: Mode, scale: CGFloat = 3, rowPitch chosen: CGFloat? = nil) {
@@ -185,7 +187,9 @@ struct LaptopDeckLayout: Equatable {
         let padTop = well.maxY + Self.padGap
         let padHeight = max(0, snap(size.height - Self.bottom - padTop))
         if mode == .keyboard {
-            let width = snap(Self.padUnits * unit - Self.gap)
+            // Never so wide that the three buttons of a palm rest come nearer to it than 4 pt: on the Duo that takes nothing.
+            let rest = Self.side + 3 * Self.buttonSize + 13
+            let width = snap(min(Self.padUnits * unit - Self.gap, size.width - 2 * rest))
             let pad = CGRect(x: snap((size.width - width) / 2), y: padTop, width: width, height: padHeight)
             trackpad = pad
             trackpadRadius = Self.wellRadius
@@ -194,13 +198,17 @@ struct LaptopDeckLayout: Equatable {
             let y = snap(pad.midY - s / 2)
             systemKeyboardButton = CGRect(x: snap((Self.side + pad.minX) / 2 - s / 2), y: y, width: s, height: s)
             trackpadSizeButton = CGRect(x: snap((size.width - Self.side + pad.maxX) / 2 - s / 2), y: y, width: s, height: s)
-            microphoneButton = CGRect(x: snap((Self.side + pad.minX) / 2 - s / 2 - Self.buttonGap - s), y: y, width: s, height: s)
+            // Closer together on the narrowest decks, so that the camera's stays clear of the trackpad.
+            let gap = max(0, min(Self.buttonGap, (pad.minX - Self.side) / 2 - s * 1.5 - 4.5))
+            microphoneButton = CGRect(x: snap((Self.side + pad.minX) / 2 - s / 2 - gap - s), y: y, width: s, height: s)
+            cameraButton = CGRect(x: snap((Self.side + pad.minX) / 2 + s / 2 + gap), y: y, width: s, height: s)
         } else {
             trackpad = CGRect(x: well.minX, y: padTop, width: well.width, height: padHeight)
             trackpadRadius = Self.wellRadius + 9
             systemKeyboardButton = nil
             trackpadSizeButton = nil
             microphoneButton = nil
+            cameraButton = nil
         }
     }
 

@@ -65,6 +65,7 @@ final class HostSettings {
         static let darkenSilencesSpeakers = "darkenSilencesSpeakers"
         static let virtualDesktopDevices = "virtualDesktopDevices"
         static let deviceMicrophone = "deviceMicrophone"
+        static let deviceCamera = "deviceCamera"
         /// Share files with devices (docs/files-plan.md §9) and where they are kept (a folder's path; none for
         /// Downloads › Sill).
         static let shareFiles = "shareFiles"
@@ -234,6 +235,7 @@ final class HostSettings {
             // Off, like the CLI: nothing of a device's microphone until this Mac's user turns it on, which the
             // Settings pane of Ship Microphone (the microphone plan's next part) does.
             Key.deviceMicrophone: base.deviceMicrophone,
+            Key.deviceCamera: base.deviceCamera,
             // Off: whoever can see this Mac's screen remotely could read a code (PairingWindowSharing).
             Key.showPairingWindowToScreenSharing: false,
         ])
@@ -278,7 +280,8 @@ final class HostSettings {
                                 ?? base.virtualDesktopWait,
                             darkenSilencesSpeakers: defaults.bool(forKey: Key.darkenSilencesSpeakers),
                             lockWait: HostConfig.LockWait(rawValue: defaults.integer(forKey: Key.lockWait)) ?? base.lockWait,
-                            deviceMicrophone: defaults.bool(forKey: Key.deviceMicrophone)).validated()
+                            deviceMicrophone: defaults.bool(forKey: Key.deviceMicrophone),
+                            deviceCamera: defaults.bool(forKey: Key.deviceCamera)).validated()
         darkenOnlyAway = defaults.bool(forKey: Key.darkenOnlyAway)
         showPairingWindowToScreenSharing = defaults.bool(forKey: Key.showPairingWindowToScreenSharing)
         settingsTab = defaults.string(forKey: Key.settingsTab).flatMap(SettingsTab.init(saved:)) ?? .general
@@ -338,6 +341,7 @@ final class HostSettings {
         if config.darkenSilencesSpeakers != old.darkenSilencesSpeakers {
             defaults.set(config.darkenSilencesSpeakers, forKey: Key.darkenSilencesSpeakers)
         }
+        if config.deviceCamera != old.deviceCamera { defaults.set(config.deviceCamera, forKey: Key.deviceCamera) }
         if config.deviceMicrophone != old.deviceMicrophone { defaults.set(config.deviceMicrophone, forKey: Key.deviceMicrophone) }
     }
 

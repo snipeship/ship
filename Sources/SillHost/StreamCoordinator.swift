@@ -531,6 +531,10 @@ package final class StreamCoordinator {
     private let microphone: MicrophoneReceiver?
     /// Sill.app's Ship Microphone feed (the receiver's output), whose setup state the status carries; nil elsewhere.
     private let micFeed: SillMicrophoneFeed?
+    /// The devices' cameras (kind 46, CameraReceiver on its own queue `sill.camera`): Ship.app's, and a test host's under
+    /// SILL_TEST_CAMERA; nil elsewhere, so the CLI never says a word of it.
+    private let camera: CameraReceiver?
+    private var cameraTakers: Set<ObjectIdentifier> = []
     /// What the window list says of the microphone: the receiver's word (1, or 0 while the switch is off or Sill
     /// Microphone is not set up), nil without a receiver. LockPolicy.list leaves it out while locked.
     private var micAdvertised: Int?
@@ -609,7 +613,7 @@ package final class StreamCoordinator {
     /// feed from; never the CLI's). A test host's SILL_TEST_MIC_SINK wins over it.
     package init(config: HostConfig, synthetic: Bool = false, appKitLoop: Bool, remote: RemoteAccess? = nil,
                  homePairing: Bool = false, testHooks: Bool = true, hostVersion: String? = nil, displayGuard: Bool = false,
-                 microphoneFeed: Bool = false) throws {
+                 microphoneFeed: Bool = false, cameraFeed: Bool = false) throws {
         var config = config.validated()
         if !appKitLoop { config.virtualDisplay = false }
         self.config = config
@@ -631,6 +635,8 @@ package final class StreamCoordinator {
         let micHook = MicrophoneTestHook.read(testHost: DoorPolicy.isTestHost(advertises: !synthetic, bundled: !testHooks),
                                               environment: env)
         if micHook.hook != nil { config.deviceMicrophone = true; self.config = config }
+        let cameraHook = CameraTestHook.read(testHost: DoorPolicy.isTestHost(advertises: !synthetic, bundled: !testHooks), environment: env)
+        if cameraHook.folder != nil { config.deviceCamera = true; self.config = config }
         pointer = PointerWatch(synthetic: synthetic, path: path.path)
         softwareOnly = software.on
         let userActive = DisplayWake.userActive(environment: env, testHost: synthetic)
@@ -674,7 +680,7 @@ package final class StreamCoordinator {
         aerospace = synthetic ? nil : AeroSpace()
         testHookLines = [path.line, software.line, inputLog.line, userActive.line, keyframeIgnore.line, desktopFail.line,
                          noScreen.line, firewallTest.line, displayAsleep.line, displaysHook.line, testHeadless.line,
-                         guardHook.line, penClock.line, micHook.line].compactMap { $0 } + vdHook.lines + [vdSteps.line, encoderHook.line, appsHook.line].compactMap { $0 } + fileHooks.lines
+                         guardHook.line, penClock.line, micHook.line, cameraHook.line].compactMap { $0 } + vdHook.lines + [vdSteps.line, encoderHook.line, appsHook.line].compactMap { $0 } + fileHooks.lines
         status = HostStatus()
         privacy = PrivacyLock(on: config.lockAfterSession, sleeps: config.lockSleepsDisplay, onlyAway: config.lockOnlyAfterAway,
                               spares: Self.sparesUnlockHere(config), wait: config.lockWait.seconds,
@@ -730,6 +736,17 @@ package final class StreamCoordinator {
         } else {
             microphone = nil
             micFeed = nil
+        }
+        let cameraQueue = DispatchQueue(label: "sill.camera", qos: .userInteractive)
+        if let folder = cameraHook.folder, let here = Bundle.main.executableURL {
+            camera = CameraReceiver(queue: cameraQueue, feeder: CameraFeeder(queue: cameraQueue, program: here.deletingLastPathComponent().appendingPathComponent("SillCameraFeeder"), arguments: ["--test", folder]),
+                                    gate: lockGate, testLog: true, versions: { (1, 1) })
+        } else if cameraFeed {
+            let app = Bundle.main.bundleURL
+            camera = CameraReceiver(queue: cameraQueue, feeder: CameraFeeder(queue: cameraQueue, program: app.appendingPathComponent(CameraSetup.feederSubpath)), gate: lockGate, testLog: false,
+                                    versions: { (CameraSetup.version(at: CameraSetup.installedPath), CameraSetup.version(at: app.appendingPathComponent(CameraSetup.bundledSubpath).path)) })
+        } else {
+            camera = nil
         }
         let hook = Self.testMenuHook(synthetic: synthetic)
         testMenuPID = hook.pid
@@ -948,6 +965,8 @@ package final class StreamCoordinator {
                 if self.spacesTakers.isEmpty { self.aerospace?.watch(nil) }
                 self.pushFilesContext()
                 self.microphone?.left(connection)
+                self.camera?.left(connection)
+                self.cameraTakers.remove(id)
                 self.micStates[id] = nil
                 self.phoneSounds[id] = nil
                 self.displayWake.forget(id)
@@ -1042,6 +1061,17 @@ package final class StreamCoordinator {
                 }
             }
             microphone.start(switchOn: config.deviceMicrophone)
+        }
+        if let camera {
+            let out = server
+            camera.send = { word, connection in
+                out.send(StreamMessage(kind: .camera, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: Wire.encode(word)), to: connection)
+            }
+            camera.onSetup = { [weak self] s in Task { @MainActor in self?.status.update { $0.cameraSetup = s } } }
+            camera.onInUse = { [weak self] id in
+                Task { @MainActor in self?.status.update { s in for i in s.devices.indices { s.devices[i].camera = s.devices[i].id == id } } }
+            }
+            camera.start(switchOn: config.deviceCamera)
         }
         // Each message with the gate's reading as it arrived (the network queue's): judged by the more
         // restrictive of that and the reading when it is handled (LockPolicy.restrictive).
@@ -1144,6 +1174,9 @@ package final class StreamCoordinator {
             }
             if (hello.workspaces ?? 0) >= WorkspaceList.generation {
                 Task { @MainActor in self?.spacesHello(id) }
+            }
+            if (hello.camera ?? 0) >= CameraWord.generation {
+                Task { @MainActor in self?.cameraHello(id) }
             }
             let name = SafeText.label(hello.device ?? "")
             guard !name.isEmpty else { return }
@@ -1393,6 +1426,7 @@ package final class StreamCoordinator {
         if clipboard.setImages(new.shareClipboardImages) { broadcastList() }
         // Use iPhone and iPad microphones, at once too (MicrophoneReceiver: the lists and kind 16 follow its word).
         microphone?.setSwitch(new.deviceMicrophone)
+        camera?.setSwitch(new.deviceCamera)
         // Show this account while another user is on the screen (docs/off-console-plan.md), at once too: the
         // gate takes it now (off stops this session's pictures before the next frame), the stream follows.
         let view = lockGate.setOffConsoleView(new.offConsoleView)
@@ -2032,6 +2066,8 @@ package final class StreamCoordinator {
             print("Window \(cmd.id) \(cmd.action.rawValue): \(outcome.words(for: cmd.action))")
             Stats.shared.bump("win.\(cmd.action.rawValue)")
             await catalog.refreshWindows()      // show the result now, not at the next poll
+        case .camera:
+            camera?.received(message.payload, from: connection)
         case .workspaceCommand:
             guard let wish = Wire.decode(WorkspaceCommand.self, from: message.payload) else { return }
             gestureChords.forget()              // the Mac's windows change places, which closes a view a gesture opened
@@ -2350,6 +2386,7 @@ package final class StreamCoordinator {
         guard lockGate.established else { return }
         // A device's microphone is refused at any lock (LockPolicy); the receiver hears every reading.
         microphone?.setUnlocked(now == .unlocked)
+        camera?.setUnlocked(now == .unlocked)
         let was = lockActedOn, wasView = lockActedView
         let view = lockGate.offConsoleView
         lockActedOn = now
@@ -3564,7 +3601,7 @@ package final class StreamCoordinator {
         // A menu choice or fetch of it still waiting for its turn is neither made nor read.
         menus.clientRevoked(id)
         // Its microphone is no longer Ship Microphone's (its kind 48 was dropped as revoked already).
-        if let c = connections[id] { microphone?.revoked(c) }
+        if let c = connections[id] { microphone?.revoked(c); camera?.revoked(c) }
         // TEST ONLY (SILL_TEST_INPUT_LOG, a synthetic host): where its input stops landing, so a test
         // reads what was posted for it after this line.
         if injector.testLog {
@@ -5354,6 +5391,16 @@ package final class StreamCoordinator {
         aerospace?.watch { [weak self] in Task { @MainActor in self?.spacesMayHaveChanged() } }
     }
 
+    /// A device with a camera for this Mac: from now on it hears the camera's word (CameraReceiver).
+    private func cameraHello(_ id: ObjectIdentifier) {
+        guard let camera, let connection = connections[id], cameraTakers.insert(id).inserted else { return }
+        camera.joined(connection, key: routes[id]?.fingerprint, paired: !revoked.contains(id) && sessionPaired(id),
+                      name: routes[id]?.pairedName ?? "\(connection.endpoint)")
+    }
+
+    /// Ship Camera was just set up or removed (Settings).
+    package func cameraSetupChanged() { camera?.setupChanged() }
+
     private func spacesHello(_ id: ObjectIdentifier) {
         guard aerospace != nil, connections[id] != nil else { return }
         spacesTakers.insert(id)
@@ -6692,6 +6739,7 @@ package final class StreamCoordinator {
         pushFilesContext()       // the trust list and the devices' names, which every publish follows
         // The microphone follows the trust list (a device removed, or paired during its session) as kind 16 does.
         if let microphone { microphone.syncPaired(Dictionary(uniqueKeysWithValues: connections.keys.map { ($0, sessionPaired($0)) })) }
+        if let camera { camera.syncPaired(Dictionary(uniqueKeysWithValues: cameraTakers.map { ($0, !revoked.contains($0) && sessionPaired($0)) })) }
         var messages: [(NWConnection, StreamMessage)] = []
         for (id, connection) in connections {
             let state = settingsState(for: id)

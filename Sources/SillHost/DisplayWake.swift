@@ -163,7 +163,7 @@ struct DisplayWake {
             case .gesture: return .gesture
             case .nextDisplay: return .nextDisplay
             default: return nil                          // a pick (6), the viewport (9), settings (17), a device's
-                                                         // microphone (48: its sound comes by itself), …
+                                                         // microphone or camera (48, 46: they come by themselves), …
             }
         }
     }

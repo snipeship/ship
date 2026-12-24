@@ -141,7 +141,7 @@ final class MicrophoneHub {
     }
     private var entries: [Entry] = []
     private var nextID = 1
-    private var chosen: Int?
+    private var chosen: Int?, cameraChosen: Int?
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -171,13 +171,14 @@ final class MicrophoneHub {
             entries.append(Entry(client: client, window: window, id: id, frontSince: kept?.window === window ? kept?.frontSince : nil))
         } else {
             client.microphoneChosen(false, otherWindow: false)
+            client.camera.chosen(false, otherWindow: false)
         }
         update()
     }
 
     /// The person used `client`'s window: with several windows the choice may move to it.
     func used(_ client: StreamClient) {
-        guard entries.count > 1, let entry = entries.first(where: { $0.client === client }), entry.id != chosen else { return }
+        guard entries.count > 1, let entry = entries.first(where: { $0.client === client }), entry.id != chosen || entry.id != cameraChosen else { return }
         update()
     }
 
@@ -185,7 +186,7 @@ final class MicrophoneHub {
     func update() {
         let now = ProcessInfo.processInfo.systemUptime
         entries.removeAll { $0.client == nil || $0.window == nil }
-        var windows: [MicrophonePolicy.Window] = []
+        var windows: [MicrophonePolicy.Window] = [], cameras: [MicrophonePolicy.Window] = []
         for i in entries.indices {
             guard let client = entries[i].client, let window = entries[i].window else { continue }
             let front = window.windowScene?.activationState == .foregroundActive
@@ -194,11 +195,14 @@ final class MicrophoneHub {
                                                       session: client.personSessionAt, front: entries[i].frontSince))
             windows.append(MicrophonePolicy.Window(id: entries[i].id, foregroundActive: front,
                                                    takes: MicrophonePolicy.macTakes(client.microphoneInputs), lastUsedAt: used))
+            // The camera by the same rule, for the Macs that take one.
+            cameras.append(MicrophonePolicy.Window(id: entries[i].id, foregroundActive: front, takes: client.camera.taken, lastUsedAt: used))
         }
         #if DEBUG
         let was = chosen
         #endif
         chosen = MicrophonePolicy.chosen(windows, previous: chosen)
+        cameraChosen = MicrophonePolicy.chosen(cameras, previous: cameraChosen)
         #if DEBUG
         if chosen != was, entries.count > 1 { print("mic: window \(chosen.map(String.init) ?? "none") of \(entries.count) sends the microphone") }
         #endif
@@ -210,6 +214,7 @@ final class MicrophoneHub {
             if Self.debugOtherWindow { other = true }
             #endif
             entry.client?.microphoneChosen(entry.id == chosen || !anyChosen && entries.count == 1, otherWindow: other)
+            entry.client?.camera.chosen(entry.id == cameraChosen || cameraChosen == nil && entries.count == 1, otherWindow: cameraChosen != nil && entry.id != cameraChosen)
         }
     }
 }
@@ -411,10 +416,10 @@ extension StreamClient {
     }
 }
 
-/// The sign over the stream while the Mac hears this device's microphone, and its Mute: a small capsule in the corner across
-/// from the recording light, over the stream screens and Full Screen, where the laptop deck has no button for it
-/// (`onDeck`). Never hidden by a setting: it is how the person sees, in Ship itself, that their microphone is live on the
-/// Mac (iOS's own dot is gone in Full Screen).
+/// The signs over the stream while the Mac hears this device's microphone (a tap mutes it) or sees its camera (a tap shows what
+/// it sees, and Camera Off): small capsules in the corner across from the recording light, over the stream screens and Full
+/// Screen, where the laptop deck has no buttons for them (`onDeck`). Never hidden by a setting: they are how the person sees,
+/// in Ship itself, that the Mac hears or sees them (iOS's own dot is gone in Full Screen).
 struct MicrophoneLight: View {
     @ObservedObject var client: StreamClient
     var onDeck = false
@@ -427,31 +432,45 @@ struct MicrophoneLight: View {
     #endif
 
     var body: some View {
-        if client.micHeard, !onDeck {
-            Button { client.setMicrophoneMuted(!client.micMuted) } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: client.micMuted ? "mic.slash.fill" : "mic.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .contentTransition(.symbolEffect(.replace))
-                    if client.micMuted {
-                        Text(MicrophonePolicy.Copy.lightMuted)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
+        if client.micHeard || client.camera.held, !onDeck {
+            HStack(spacing: 0) {
+                if client.camera.held {
+                    CameraButton(client: client, camera: client.camera) {
+                        light(client.camera.filming ? "video.fill" : "video.slash.fill", nil, quiet: !client.camera.filming)
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 10)
-                .frame(minWidth: 30, minHeight: 30)
-                // Solid, not glass: it stays as long as the call does, over a picture that moves.
-                .lastingPlate(Capsule(style: .continuous))
-                .foregroundStyle(client.micMuted ? Palette.text : Color.orange)
-                .padding(7)
-                .contentShape(Rectangle())
+                if client.micHeard {
+                    Button { client.setMicrophoneMuted(!client.micMuted) } label: {
+                        light(client.micMuted ? "mic.slash.fill" : "mic.fill", client.micMuted ? MicrophonePolicy.Copy.lightMuted : nil, quiet: client.micMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(MicrophonePolicy.Copy.mute(muted: client.micMuted))
+                    .accessibilityHint(MicrophonePolicy.Copy.muteHint)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(MicrophonePolicy.Copy.mute(muted: client.micMuted))
-            .accessibilityHint(MicrophonePolicy.Copy.muteHint)
             .padding(3)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
+    }
+
+    private func light(_ symbol: String, _ word: String?, quiet: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+            if let word {
+                Text(word)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(minWidth: 30, minHeight: 30)
+        // Solid, not glass: it stays as long as the call does, over a picture that moves.
+        .lastingPlate(Capsule(style: .continuous))
+        .foregroundStyle(quiet ? Palette.text : Color.orange)
+        .padding(7)
+        .contentShape(Rectangle())
     }
 }

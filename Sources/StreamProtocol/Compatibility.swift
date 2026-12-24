@@ -126,13 +126,17 @@ public struct Hello: Codable, Sendable, Equatable {
     /// 1 from a device that shows the Mac's workspaces (kinds 51 and 52, Workspaces.swift). Nil from every device before:
     /// a host sends it no kind 51.
     public var workspaces: Int?
+    /// 1 from a device whose camera a Mac can use (kind 46 and the live lane, Camera.swift). Nil from every device before:
+    /// a host sends it no kind 46.
+    public var camera: Int?
 
     public init(appVersion: String? = nil, build: String? = nil, protocol: Int? = nil, device: String? = nil,
-                audio: [String]? = nil, offConsoleView: Int? = nil, files: Int? = nil, workspaces: Int? = nil) {
+                audio: [String]? = nil, offConsoleView: Int? = nil, files: Int? = nil, workspaces: Int? = nil, camera: Int? = nil) {
         self.appVersion = appVersion; self.build = build; self.protocol = `protocol`; self.device = device
         self.audio = audio
         self.offConsoleView = offConsoleView
         self.files = files
         self.workspaces = workspaces
+        self.camera = camera
     }
 }

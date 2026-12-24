@@ -118,6 +118,30 @@ func ship_ts_dial(id C.int, host *C.char, port, timeoutMs C.int, from *C.int) C.
 	return C.int(r.Port)
 }
 
+// The 127.0.0.1 port that now carries datagrams to host:port and back, for the app's port from alone; or below 0, one of tsbridge's codes.
+// Open until ship_ts_cancel(id), or a minute in which the app sends nothing.
+//
+//export ship_ts_lane
+func ship_ts_lane(id C.int, host *C.char, port, from, timeoutMs C.int) C.int {
+	b := current()
+	if b == nil {
+		return tsbridge.NotRunning
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ending(id, cancel)
+	l, err := b.Lane(ctx, C.GoString(host), int(port), int(from), time.Duration(timeoutMs)*time.Millisecond)
+	if ended(id) == nil {
+		l.Close()
+		return tsbridge.NotRunning
+	}
+	if err != nil {
+		return C.int(tsbridge.Code(err))
+	}
+	ending(id, l.Close)
+	return C.int(l.Port)
+}
+
 // Nobody wants that dial any more: it ends at once, or the way in that it opened closes, unless a connection came through it. Harmless at any time.
 //
 //export ship_ts_cancel

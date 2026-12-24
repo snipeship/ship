@@ -183,7 +183,13 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   sends; `chosen`: the window it records from; `row`: the Settings row's
   words) and the Mac's (`Host`, a reducer: who holds Ship Microphone, claims,
   takeovers, the grace, refusals, limits, kind 16 per session, the playout's
-  source, the lines); pure, `Tests/checks/microphone`. `ScrollDirection.swift` —
+  source, the lines); pure, `Tests/checks/microphone`. A device's camera as Ship Camera on the Mac (kind 46, both ways;
+  docs/iphone-mic-camera-plan.md): `Camera.swift` (`CameraWord`, what the Mac wants and where the lane is; `CameraOffer`;
+  `CameraFormat`, the ladder from 720p30 down), `CameraPolicy.swift` (both ends' rules and every word: `Host`, whose camera
+  it is and when it films, `Card`, the still shown instead of a picture; `Device`, when a device films; `Row`; `CameraAppName`;
+  `Tests/checks/camera-policy`), `CameraLane.swift` (the live lane beside the connection: `LaneSeal`, `LanePart`, `LaneReport`,
+  `LaneReceiver`; `CameraPicture`, a picture's bytes on it) and `CameraSending.swift` (`CameraRate`, `CameraPacer`,
+  `CameraRefresh`: how much goes, how fast, and when a whole picture; `Tests/checks/camera-lane`). `ScrollDirection.swift` —
   which way a scroll on the device moves the Mac's content: the device's
   Reverse Scrolling (issue #143, `Sill.reverseScroll`, never sent) turns a
   finger's drag over the picture and two fingers on the on-screen trackpad
@@ -666,6 +672,19 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   each device's `microphone` (the receiver's `onInUse`, `MicrophonePolicy.Host.inUseSession`).
   `HostConfig.deviceMicrophone` (Use iPhone and iPad microphones, the Mac's alone, off in `standard` and `app`;
   Sill.app's key `deviceMicrophone`) is its switch.
+  A device's camera (kind 46): `CameraReceiver` (its queue `sill.camera`: steps CameraPolicy's `Host`, sends each device its
+  word, opens the lane while one films and hands whole pictures on), `CameraLaneSocket` (the lane's UDP socket),
+  `CameraFeeder` (keeps the child `ShipCameraFeeder` running, starts it again when it dies or is quiet for 5 s, and hears
+  which apps watch), `CameraSetup` (pure: the setup's states, macOS's answers and every word; `Tests/checks/camera-policy`)
+  and `CameraTestHook` (TEST ONLY, `SILL_TEST_CAMERA`). `HostConfig.deviceCamera` (off unless turned on) is its switch.
+- `Sources/SillCameraFeeder/` — `ShipCameraFeeder`, in Ship.app's Contents/Helpers: a process of its own, with no
+  permission, that decodes the pictures (they come from outside) and puts them into Ship Camera's sink (CoreMediaIO), with
+  `CameraCard`, the still; `--test FOLDER` writes files instead.
+- `Sources/SillCameraExtension/`, `Sources/SillCameraApp/` and `Packaging/Camera/` — Ship Camera itself: the camera extension
+  (one camera, a source for apps and a sink only Ship's feeder may open) and `Ship Camera.app`, the small app that adds or
+  removes it (`--add`, `--remove`). `Scripts/build-camera.sh` builds and signs both; make-app.sh puts the app in Ship.app's
+  Contents/Library/Camera, and Ship copies it to /Applications, the only place macOS takes an extension from. Raise
+  `CURRENT_PROJECT_VERSION` in `Packaging/Camera/ShipCamera.xcodeproj` with every change of the extension.
   A sleeping display (issue #134): `DisplayWake` (which of a device's messages
   are a person at it, so the host declares user activity on the Mac for it, as
   a key press would: a session's connect every time, kinds 7, 8, 15, 25, 28, 45
@@ -803,6 +822,7 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   `Tests/checks/permission-rows`) + `RemovableVolumesAccess` (its reader: TCC.framework's preflight, which never
   prompts; `unknown` where it is not found), `MicrophoneSettings` (Ship Microphone: `MicrophoneSection`, Settings ›
   Streaming's switch and setup after Send audio; `MicrophoneRow`, its row in Settings › Permissions;
+  `CameraSettings`, the same for Ship Camera: `CameraSection`, `CameraRow` and `CameraInstaller`, words in `CameraSetup.Copy`;
   `MicrophoneInstaller`, which runs MicrophoneSetup's scripts through `osascript … with administrator privileges`
   off the main actor, only on a click; words in `MicrophoneSetup.Copy`, `Tests/checks/mic-setup`), `LoginItem`,
   `LogWindow`, `MainMenu` (key
@@ -1133,6 +1153,10 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   as a device of 0.6.2 sends it, ⌘ with it, ⌥ with Non-US #, and a backslash
   typed as text with ⌥ held, a verdict for each as it would be posted, and the
   window lists' `keyRepeat` 2.
+  `Scripts/camera-check/` (TEST ONLY): `build.sh OUT` makes `pattern` (`pattern.swift`: a device's camera without one, its
+  link and encoder as they ship, software, sending numbered pictures to the lane `sillclient.py --camera` was told of);
+  `live.py OUT [none|live|heal|lock|unpaired|two|narrow|lossy]` runs it against synthetic test hosts on loopback, whose
+  feeder writes what Ship Camera would show into a folder (`SILL_TEST_CAMERA`), and prints a verdict per rule.
   `Scripts/mic-check/` (TEST ONLY; docs/microphone-plan.md §10.2): `build.sh [OUT]` makes
   `tone` (`tone.swift`: the host's test tone, its left channel, through SillAudio's packetizer and encoder as a
   device's microphone, into the packets file `sillclient.py --mic` sends, 120 s of it as `OUT/tone.packets`)
@@ -1409,7 +1433,8 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   character or a click only while a key row is on screen to show it
   (`keyRowOnScreen`, `carried`: none on the device's side, in full screen or
   under the laptop pose's Keyboard toggle, where it is set aside, not
-  forgotten); `used`, what the input view and the trackpad spend; the switch
+  forgotten); `PadTouch` (when one finger on the trackpad clicks, takes hold and lets go, a tap and a drag as a MacBook's; pure,
+  `Tests/checks/pad-touch`); `used`, what the input view and the trackpad spend; the switch
   turned off lets every lock go (`switchedOff`); the words, `Copy`;
   `ModifierHold`, each cap's hold under a finger on its own (its timer, and
   whether the action at its lift is a tap); pure,
@@ -1717,6 +1742,11 @@ What the fork added, all in `iOSClient/` unless it says otherwise; docs/steps/20
   (AA01 and AA02 were the decoder's and the playout's). The Settings panel (`HostSettingsPanel`)
   holds the sound's two switches: the Mac's group's Send Audio (for every device, with a "Beta"
   tag) and Mute right under it; no bar has a Sound button (Noah, 2026-10-27).
+  This device's camera as Ship Camera on the Mac (docs/iphone-mic-camera-plan.md): `CameraCapture` (the front or the rear
+  camera, 16:9 whichever way the device is turned, on a queue of its own), `CameraEncoder` (HEVC, no picture over what the
+  link takes at once), `CameraLink` (the lane's end: socket, seal, pace; states), `DeviceCamera` (`client.camera`: steps
+  CameraPolicy's `Device`, the offers, the lane straight or through `TailnetLibrary.lane`; `CameraSwitch`, Share Camera) and
+  `CameraPanel` (the panel with the picture the Mac sees, Camera Off, Flip and Mute; `CameraButton`).
   This device's microphone as Ship Microphone on the Mac (docs/microphone-plan.md, the first part):
   `MicrophoneSender` (a capture buffer's 48 kHz mono frames in, kind 48's messages out: SillAudio's
   packetizer and its encoder, mono at 64 kbps, a packet a message, the epoch and seq, each stamp the

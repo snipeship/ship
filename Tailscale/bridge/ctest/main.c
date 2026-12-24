@@ -26,7 +26,7 @@ static int started(char *e) { if (e) printf("     %s\n", e); int ok = e == NULL;
 int main(int argc, char **argv) {
     (void)argc;
     char *dir = argv[1]; int from = 0;
-    check("not started: said, and a dial and a stop are harmless", says("\"Stopped\"") && ship_ts_dial(1, "100.64.0.1", 7455, 200, &from) == -1 && ship_ts_stop(1000) == 1);
+    check("not started: said, and a dial and a stop are harmless", says("\"Stopped\"") && ship_ts_dial(1, "100.64.0.1", 7455, 200, &from) == -1 && ship_ts_lane(3, "100.64.0.1", 7455, 5000, 200) == -1 && ship_ts_stop(1000) == 1);
     char *e = ship_ts_start(dir, "ship-iphone", "", NULL, 0, save);
     check("started with nothing", started(e));
     for (int i = 0; i < 100 && !saves; i++) usleep(50000);
@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
     check("not signed in", says("\"haveKey\":false"));
     int code = ship_ts_dial(2, "100.64.0.1", 7455, 300, &from);
     check("a dial gives up", code < 0 && from == 0);
-    ship_ts_cancel(2); ship_ts_cancel(99);      // over, or never made: nothing happens
+    check("a lane gives up", ship_ts_lane(4, "100.64.0.1", 7455, 5000, 300) < 0);
+    ship_ts_cancel(4); ship_ts_cancel(2); ship_ts_cancel(99);      // over, or never made: nothing happens
     ship_ts_network_changed("en0");
     check("stopped", ship_ts_stop(5000) == 1);
     static char first[65536]; int firstCount = count; memcpy(first, kept, count);

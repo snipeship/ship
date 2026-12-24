@@ -139,7 +139,7 @@ enum StatusText {
     /// another user is on the screen, or what a capture macOS stopped waits for.
     static func note(_ s: HostStatusSnapshot) -> String? {
         if let recording = recordingLine(s) { return recording }
-        if let microphone = microphoneLine(s) { return microphone }
+        if let sensors = sensorsLine(s) { return sensors }
         if let link = s.devices.compactMap(\.link).first { return linkLine(link) }
         if s.offConsoleView { return "Another user is on this Mac’s screen, so it can only look" }
         return s.stream == nil ? s.captureNote : nil
@@ -153,12 +153,13 @@ enum StatusText {
         return count == 1 ? "One of them is recording the stream" : "\(count) of them are recording the stream"
     }
 
-    /// While a device's microphone is what Ship Microphone hears (`Device.microphone`): the person at this Mac sees that an
-    /// app here is listening, and to whom.
-    static func microphoneLine(_ s: HostStatusSnapshot) -> String? {
-        guard let device = s.devices.first(where: \.microphone) else { return nil }
-        if s.devices.count == 1 { return "An app here is using its microphone" }
-        return "An app here is using the microphone of \(device.pairedName ?? device.name ?? "one of them")"
+    /// While an app here hears a device's microphone or sees its camera (`Device.microphone`, `.camera`): the person at this Mac
+    /// sees that, and whose.
+    static func sensorsLine(_ s: HostStatusSnapshot) -> String? {
+        guard let device = s.devices.first(where: \.camera) ?? s.devices.first(where: \.microphone) else { return nil }
+        let what = device.camera ? (device.microphone ? "microphone and camera" : "camera") : "microphone"
+        if s.devices.count == 1 { return "An app here is using its \(what)" }
+        return "An app here is using the \(what) of \(device.pairedName ?? device.name ?? "one of them")"
     }
 
     /// A link that does not keep up (docs/remote-bundle-plan.md §6.6).

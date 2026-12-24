@@ -172,6 +172,12 @@ struct PermissionsSection: View {
                     }
                 }
             }
+            let camera = model.coordinator?.status.snapshot.cameraSetup ?? .unavailable
+            if CameraSetup.Copy.rowShown(switchOn: model.settings.config.deviceCamera, camera) {
+                CameraRow(state: camera, busy: model.cameraInstaller.busy != nil) {
+                    model.cameraInstaller.run(camera == .setUp || camera == .waiting ? .allow : .install)
+                }
+            }
             // AGENT-RULES rule 16: Removable Volumes, for the Apps list's external drives (#370) and a files folder on one (#391).
             RemovableVolumesRow(access: permissions.removableVolumes) {
                 permissions.openPrivacyPane(RemovableVolumesPermission.anchor)

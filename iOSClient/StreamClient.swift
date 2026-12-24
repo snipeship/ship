@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Network
 import QuartzCore
 import UIKit
@@ -138,7 +139,7 @@ final class StreamClient: ObservableObject {
             guard connected != oldValue else { return }
             DeviceIdleTimer.shared.update()          // auto-lock (PR #230)
             PictureInPictureHub.shared.update()      // Picture in Picture's offer (#291)
-            MicrophoneHub.shared.update()            // the window the microphone goes from
+            MicrophoneHub.shared.update()            // the window the microphone and the camera go from
         }
     }
     /// The nearby (peer-to-peer) browser runs: the status line says so, or under the hint the line
@@ -959,6 +960,22 @@ final class StreamClient: ObservableObject {
     /// front or an interruption ends.
     @Published var micInputFailed = false
     var micCapture: MicrophoneCapture?
+    /// This device's camera as Ship Camera (DeviceCamera). What it shows redraws the stream's screens, as the microphone's does.
+    private(set) lazy var camera: DeviceCamera = {
+        let c = DeviceCamera(client: self)
+        cameraShown = c.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        return c
+    }()
+    private var cameraShown: AnyCancellable?
+    /// The Mac's address as the session's connection has it, in figures.
+    var sessionAddress: String? {
+        guard case .hostPort(let host, _)? = connection?.currentPath?.remoteEndpoint else { return nil }
+        switch host {
+        case .ipv4(let a): return "\(a)"
+        case .ipv6(let a): return "\(a)"
+        default: return nil
+        }
+    }
     /// Files and photos (StreamClient+Files, docs/files-plan.md): what this session's Mac does with files
     /// (`WindowList.files`: 0 its switch off, 1 it takes them from a paired device, 2 it also gives them),
     /// nil from a Mac before it, from the CLI's plain door and while the Mac is locked. Cleared with the
@@ -998,7 +1015,7 @@ final class StreamClient: ObservableObject {
     /// windows then, it streams a black placeholder, and the Apps drawer and the Settings panel's header
     /// say why where the windows would be (`LockedMac.line`). Nil from a Mac before it. Cleared with the
     /// session.
-    @Published var lockWhy: LockedMac.Why?
+    @Published var lockWhy: LockedMac.Why? { didSet { if lockWhy != oldValue { camera.update() } } }
     var macLocked: Bool { lockWhy != nil }
     /// The Mac is off console and shows this session anyway, its user's switch on (`WindowList.offConsoleView`,
     /// LockedMac.view; docs/off-console-plan.md): the picture is live and not the Mac's screen, nothing typed
@@ -1717,6 +1734,7 @@ final class StreamClient: ObservableObject {
         resetPointerFeed()    // …and the Mac has the pointer until this device's first input (Q6)
         sound.sessionStarted(away: false)   // …and its sound starts afresh (a move's hand-over keeps it)
         microphoneSessionStarted()          // …and its microphone's offers (a move's hand-over keeps the recording)
+        camera.began()
         hostName = name
         var bonjourName: String?
         if case .service(let service, _, _, _) = endpoint { bonjourName = service }
@@ -1953,7 +1971,7 @@ final class StreamClient: ObservableObject {
         // (asked about here first, unless Ask Before Receiving Files is off) and answers its Get Files.
         return Wire.encode(Hello(appVersion: version, build: build, protocol: SillProtocol.current, device: ClientStatsReporter.deviceName,
                                  audio: AudioCodec.devicePlays, offConsoleView: LockedMac.viewGeneration, files: FilePolicy.deviceTakes,
-                                 workspaces: WorkspaceList.generation))
+                                 workspaces: WorkspaceList.generation, camera: CameraWord.generation))
     }()
 
     /// The hello, the first thing on every session connection, written straight to `c` before
@@ -2517,6 +2535,7 @@ final class StreamClient: ObservableObject {
         }
         // The microphone's offer, with the recording's epoch, goes again on the new connection (behind the fence).
         microphoneMoved()
+        camera.moved()
         // The Mac takes the new connection for a new device and reports the pointer to it at once,
         // having read nothing on it: while this device had the pointer, that report is its own doing
         // and must not bring up the Mac's arrow (docs/pointer-visibility-plan.md §7.3). Its control
@@ -3236,6 +3255,7 @@ final class StreamClient: ObservableObject {
         // address (a LAN address through the remote door) is home, as the Mac's AwayPolicy counts it.
         sound.sessionStarted(away: s.route != .remote(.address))
         microphoneSessionStarted()
+        camera.began()
         session = s
         goodbye = nil
         // Its way in is its route line's (`remoteRoute`, at its first window list), never a link word.
@@ -3590,6 +3610,7 @@ final class StreamClient: ObservableObject {
         resetMenus()
         // Nor its microphone: the recording stops, nothing more is sent.
         microphoneSessionEnded()
+        camera.began()
         // Nor its sound: the engine stops, and the next session's floor and cover start afresh.
         sound.sessionEnded()
         // Nor the clipboard's subscription, its chip or its note.
@@ -4470,6 +4491,14 @@ final class StreamClient: ObservableObject {
         case .appList:
             guard let apps = Wire.decode([AppInfo].self, from: data) else { return }
             DispatchQueue.main.async { self.apps = apps }
+        case .camera:
+            guard let word = Wire.decode(CameraWord.self, from: data) else { return }
+            let from = connection
+            DispatchQueue.main.async {
+                guard self.connection === from else { return }
+                self.camera.heard(word)
+                MicrophoneHub.shared.update()
+            }
         case .workspaces:
             guard let list = Wire.decode(WorkspaceList.self, from: data) else { return }
             let from = connection
